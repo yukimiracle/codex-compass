@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Keep the installer payload byte-identical to the tested 3C.1 template.
+/codex-flow/** -text -eol

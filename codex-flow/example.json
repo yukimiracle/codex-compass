@@ -1,0 +1,33 @@
+{
+  "goal": "交付一份覆盖背景、路线和验收方法的技术方案",
+  "sources": ["需求原文.txt"],
+  "constraints": ["保留原始材料，另存交付文件", "未核实的数据要标注来源或待确认"],
+  "requirements": [
+    {
+      "id": "R01",
+      "criterion": "技术方案应包含项目背景、技术路线和验收方法",
+      "file": "deliverables/技术方案.docx",
+      "check": "contains",
+      "terms": ["项目背景", "技术路线", "验收方法"]
+    },
+    {
+      "id": "R02",
+      "criterion": "清除样例占位文字",
+      "file": "deliverables/技术方案.docx",
+      "check": "excludes",
+      "terms": ["TODO", "此处填写"]
+    },
+    {
+      "id": "R03",
+      "criterion": "按原始材料核对关键数值并逐页检查图表、页眉和分页",
+      "file": "deliverables/技术方案.docx",
+      "check": "manual"
+    }
+  ],
+  "coverage": {
+    "SRC-0001": {"ids": [], "reason": "仅为材料标题"},
+    "SRC-0002": {"ids": ["R01"]},
+    "SRC-0003": {"ids": ["R02"]},
+    "SRC-0004": {"ids": ["R03"]}
+  }
+}

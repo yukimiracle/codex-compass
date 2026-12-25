@@ -1,0 +1,27 @@
+# Local Codex configuration, work history and project inputs
+/.codex/
+/.codex-flow/
+/.agents/
+/AGENTS.md
+/work-items/
+/flow-validation/
+/deliverables/
+/output/
+/tmp/
+.local/
+
+# Local credentials, environments and generated artifacts
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+*.zip
+.DS_Store
+Thumbs.db
