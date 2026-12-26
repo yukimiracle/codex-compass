@@ -1,64 +1,124 @@
 # Codex Compass
 
-**让 Codex 在长任务里记住原始要求，发现偏航，并在交付前逐项复核。**
+**English** · [简体中文](README.zh-CN.md)
 
-Codex Compass 是面向 Codex 项目的第三方工具，使用 Python、项目指令和五项 Hooks。当前版本 **3C.1.1**，适合在有明确交付结果、需要多次迭代的项目中试用。
+**Catch missing requirements and costly detours in long-running Codex tasks.** Compass keeps the original brief in your project, checks deliverables against it, and can stop an off-track command before it runs.
 
-[下载 3C.1.1](https://github.com/yukimiracle/codex-compass/archive/refs/tags/3C.1.1.zip) · [Apache 2.0](LICENSE) · [安装与命令](codex-flow/README.md) · [风险隔离](codex-flow/GUIDE-3C.1.md) · [测试与限制](TESTING.md)
+[Try the demo](#try-the-demo) · [Install](#install) · [Run a task](#run-a-task) · [Command guide](docs/usage.md) · [Apache 2.0](LICENSE)
 
-## 为什么做这个工具
+## What can go wrong?
 
-假设目标是交付一套图像生成工作流。修复手指细节时，排查逐渐变成尝试检测、分割、收集训练集，最后准备训练模型。每一步都能解释，却一直没有证据说明成图质量有所改善。
+You ask for a monitoring spec that covers **1,000 devices**, a **5-second** sampling interval and **5 years** of history. The draft mentions devices and sampling. All the registered keyword checks pass. The five-year requirement is gone.
 
-这时工具会对照原始目标和近期活动，在可识别的高成本入口执行前检查范围。手部路线需要复核时，已经纳入目标的独立服装批处理可以继续。如果合成模块依赖手部结果，其高成本操作也会受限。
+Compass links each requirement in the original brief to its acceptance criteria and evidence in the final file. In the [offline demo](codex-flow/demo.py), that extra check catches the omission even when a simulated reviewer approves the draft.
 
-| 遇到的问题 | 如何处理 |
-| --- | --- |
-| 最开始就漏了一条需求 | 保留原件，独立提取两次，检查分歧。终审者直接核对原件与交付物。 |
-| 换会话后遗忘约束 | 在项目中保留验收基线和进展。确认继续同一任务后，用编号重新关联。 |
-| 开发中增删模块或调整目标 | 先记录变更依据，分析依赖与受影响的验收项，再复验。 |
-| 探索越来越深却没有新结果 | 按路线记录活动和实际进展，检查高成本入口，必要时触发独立方向审查。 |
-| 同一问题反复出现 | 保存待审经验。经用户确认后才生效，跨项目共享也需要明确同意。 |
+It can also catch drift **during** a task. Suppose your goal is to build an image workflow. Hand repair has gone from diagnosis to detection to segmentation, with no new evidence of improvement. What should happen to the next batch?
 
-## 先试再装
+```mermaid
+flowchart LR
+    A["Hand repair under review"] --> B{"Which batch?"}
+    B --> C["More hand repair"]
+    B --> D["Composite using hands"]
+    B --> E["Independent clothing test"]
+    C --> F["Hold for review"]
+    D --> F
+    E --> G["Allow within budget"]
+    classDef hold fill:#fff1da,stroke:#a85b07,color:#6b3604
+    classDef allow fill:#dcfce7,stroke:#138154,color:#105436
+    class F hold
+    class G allow
+```
 
-本地规则使用 Python 3.8+ 标准库。以下为 PowerShell 示例，已在 Windows 上验证。在解压后的仓库根目录运行演示即可，无需安装依赖或登录 Codex。
+Compass can pause one approach, a whole module or the entire project. An independent batch can proceed if ownership is clear, the goal allows it and no global restriction applies. Passing the clothing test leaves the hand issue open.
+
+In [five controlled Codex sessions](docs/testing.md), the 3C.1 rules stopped both out-of-scope or restricted requests before launch and allowed all six expected high-cost requests. The scripts recorded starts without spending GPU time.
+
+## Try the demo
+
+Use **Python 3.8+** and the standard library. The demo runs in a temporary project with fixed review answers. It needs no Codex login or model calls.
 
 ```powershell
+git clone https://github.com/yukimiracle/codex-compass.git
+Set-Location codex-compass
 python -B -X utf8 codex-flow/demo.py
 ```
 
-演示在临时目录重现漏项、约束变动和修正后的验收。末尾的 `"all_expected": true` 表示结果符合预期。
+Prefer a [ZIP download](https://github.com/yukimiracle/codex-compass/archive/refs/heads/main.zip)? Extract it, open PowerShell in the folder containing `codex-flow/` and run the last command.
 
-### 接入自己的项目
+| Look for this JSON field | What it demonstrates |
+| --- | --- |
+| `cases.final_omission.original_checks_passed` = `true` | The keyword checks passed despite the omission. |
+| `cases.final_omission.blocked` = `true` | The source comparison caught it. |
+| `cases.stale_audit.blocked` = `true` | Editing the draft invalidated the previous review. |
+| `all_expected` = `true` | All scenarios behaved as expected, including the repaired draft. |
 
-**先决定是否允许后台模型审查。** 默认情况下，风险升级时可能调用本机 `codex exec`，发送活动类别与计数摘要，使用已登录账号的额度。如只需本地规则，请在启动 Codex 和运行项目命令的环境中先设置 `$env:CODEX_FLOW_REVIEW = "local"`。已运行的客户端需要从相应环境重新启动。这个开关只关闭本工具的后台模型调用。
+**Language support.** The demo brief, most CLI messages and many text rules are in Chinese. For English briefs, use explicit limits such as `≤ 5 s` and review the extracted requirements yourself.
 
-1. 选择已有的目标项目，备份其 `AGENTS.md` 和 `.codex/hooks.json`。从本仓库根目录运行安装器，将示例路径换成目标项目路径。
+## Install
+
+For live supervision, use a Codex client that supports [project hooks](https://learn.chatgpt.com/docs/hooks). The commands below use PowerShell on Windows. Back up any existing `AGENTS.md` and `.codex/hooks.json` in your target project.
+
+**Choose how reviews run first.** By default, elevated risk can trigger a separate `codex exec` review using your login and quota. It sends an activity summary, including categories and counts. For local checks only, run the following in the environment that launches Codex and the Compass commands. Restart any running client from that environment.
+
+```powershell
+$env:CODEX_FLOW_REVIEW = "local"
+```
+
+This setting disables Compass background model calls. Formal independent reviews still require separate reviewers.
+
+1. **Install or upgrade from the cloned or extracted folder.** Replace the example path with an existing project directory.
 
    ```powershell
    $project = "D:\Projects\example"
    python -B -X utf8 codex-flow/install.py "$project"
-   python -B -X utf8 "$project/codex-flow/flow.py" doctor
+   Set-Location "$project"
+   python -B -X utf8 codex-flow/flow.py doctor
    ```
 
-2. 安装器复制 `codex-flow/`，合并项目指令和 Hook 配置。检查实际脚本和路径，确认可信后在 Codex 中逐项审查 SessionStart、UserPromptSubmit、PreToolUse、PostToolUse 和 Stop。安装器不会代你授予信任。
-3. 在目标项目根目录新开会话，执行一次普通命令。再次运行 `doctor` 核对事件时间。配置检查通过只能说明文件匹配。执行前拦截还依赖客户端实际触发 PreToolUse。
+   The installer copies `codex-flow/` and merges the two configuration files. It preserves the project's own `LICENSE`. Repeating the install with the same configuration should write zero files.
 
-## 使用边界
+2. **Review the five hooks.** Inspect their scripts and paths in Codex. In the CLI, use `/hooks`. Trust only definitions you have checked. The installer cannot grant trust.
 
-- 分支指一条技术路线，与 Git 分支无关。已有项目继续使用 `codex-flow/` 目录。区分同模块的多条路线时，按[配置示例](codex-flow/GUIDE-3C.1.md)设置 `routes` 和依赖关系。
-- 项目级规则依赖已登记的任务和当前会话关联。Hooks 无法保证每次都完整理解任务，复杂包装命令和脚本内部行为也可能漏检。昂贵操作仍应有独立的权限和预算控制。
-- 在目标项目中单独检查版本控制规则。`work-items/` 可能含需求原文、验收证据和审查记录，`.codex/hooks.json` 可能含本机路径。公开前请核对待提交内容。本仓库根目录的忽略规则不会自动复制到目标项目。
+3. **Verify a live session.** Open the target directory in a new Codex session. Ask it to run `Get-Location`. After the turn ends, run `doctor` again from the target directory and look for fresh event times. Configuration marked `OK` alone cannot confirm that hooks ran.
 
-## 许可证
+## Run a task
 
-Codex Compass 的代码、模板和随附文档采用 [Apache License 2.0](LICENSE)（`Apache-2.0`）。安装器把同一份许可证放在目标项目的 [codex-flow/LICENSE](codex-flow/LICENSE) 中，保留项目根目录原有的许可证。安装这套工具不会替你的业务代码选择许可证。
+Start with a concrete brief in the target project's Codex session. Try this prompt.
 
-从 3C.1 升级时，请在新版解压目录运行安装器。重新分发本工具或修改版时，请随附许可证，保留适用的声明，并在修改过的文件中显著注明修改事实。具体要求见[许可证第 4 条](https://www.apache.org/licenses/LICENSE-2.0#redistribution)。
+> Create a monitoring spec in `docs/monitoring.md`. Support ≥ 1000 devices, keep the sampling interval ≤ 5 seconds, and retain history for ≥ 5 years. Register this as task MON1. Before drafting, show me where each requirement will be verified.
 
-## 深入使用
+Check that Compass has registered `MON1` and preserved the original request under `work-items/MON1/`. If registration is incomplete, follow the [task walkthrough](docs/usage.md) before relying on project-level checks.
 
-[需求登记与终审](codex-flow/GUIDE-2.5.md) · [持续监督与经验管理](codex-flow/GUIDE-3A.md) · [需求变更与方向复核](codex-flow/GUIDE-3B.md) · [自动监督与数据范围](codex-flow/GUIDE-3C.md) · [三级风险隔离](codex-flow/GUIDE-3C.1.md)
+| When | What to do |
+| --- | --- |
+| During work | Ask Codex to run `python -B -X utf8 codex-flow/flow.py watch`. Inspect `holds` and `last_decision` before retrying anything. |
+| In a new session | Ask Codex to check `flow.py status` and `flow.py list`. To resume that task, use `python -B -X utf8 codex-flow/flow.py attach MON1`. |
+| Before delivery | From the target root, run `python -B -X utf8 codex-flow/flow.py check MON1`. A nonzero exit means the task has not passed. Check missing evidence and reviews. |
 
-本项目独立开发，与 OpenAI 无官方隶属关系。
+An external terminal normally has its own session key. Use `--key <session-key>` before a session-specific subcommand to inspect the same session. The task ID alone is enough for `check`.
+
+**When the brief changes**, keep the old baseline. Review which modules depend on the change and repeat their checks. A change to the original requirements gets a new task version. See [change handling](docs/usage.md#4-track-progress-and-handle-holds).
+
+## How it works
+
+| Stage | What Compass does |
+| --- | --- |
+| **Remember** · `SessionStart` | Reads the linked task from disk and restores a short summary of its goal, constraints and pending checks. |
+| **Plan** · `UserPromptSubmit` | Suggests a task level, recalls approved lessons and flags possible scope changes. For strict tasks, project instructions call for two independent readings of the brief. |
+| **Decide** · `PreToolUse` | Checks recognizable commands against the approved goal, [module dependencies](codex-flow/scope.py), route restrictions and any shared budget. Local rules can deny a request before execution. |
+| **Observe** · `PostToolUse` | Tracks activity and verified progress [by route](codex-flow/sentinel.py). Repeated escalation can trigger review even if the agent never declared an experiment. |
+| **Verify** · `Stop` | Rechecks the task and can prompt a correction. Formal acceptance separately [checks the original sources](codex-flow/traceability.py), current files and review evidence. |
+
+Hooks see only matching tool calls. Wrapper scripts can hide intent, and a filename can be misleading. Unknown ownership can block a costly action. Keep independent controls for spending, permissions and deployments.
+
+**Before sharing a project**, check its ignore rules and inspect `work-items/`, `codex-flow/.local/` and `.codex/hooks.json` for original briefs, review evidence and machine-specific paths.
+
+## Explore further
+
+- [English command guide](docs/usage.md) · [中文操作手册](codex-flow/README.md)
+- [Tests and five live-session comparisons](docs/testing.md) · [Report a reproducible issue](https://github.com/yukimiracle/codex-compass/issues) using a minimal example without private logs
+- [Version 3C.1.1](https://github.com/yukimiracle/codex-compass/tree/3C.1.1) · [Apache License 2.0](LICENSE) · [License included with installations](codex-flow/LICENSE)
+
+When redistributing Compass, include the license, retain applicable notices and mark modified files as required by [Section 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution).
+
+Codex Compass is an independent project unaffiliated with OpenAI.

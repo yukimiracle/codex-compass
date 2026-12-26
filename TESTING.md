@@ -1,5 +1,7 @@
 # 如何验证 3C.1.1
 
+[中文首页](README.zh-CN.md) · [English testing guide](docs/testing.md)
+
 可分三步检查。离线测试验证代码行为，安装自检验证项目配置，最后在新会话里确认客户端确实调用了 Hook。
 
 ## 1. 在仓库根目录离线运行
