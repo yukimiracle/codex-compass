@@ -1,4 +1,4 @@
-# Testing Codex Compass
+# Testing Codex Compass 3D
 
 [Home](../README.md) · [简体中文](../TESTING.md) · [Command guide](usage.md)
 
@@ -9,12 +9,25 @@ Three checks answer different questions. Offline tests exercise the rules, `doct
 From the repository root, run the following in PowerShell with Python 3.8 or later.
 
 ```powershell
+python -B -X utf8 codex-flow/demo3d.py
 python -B -X utf8 codex-flow/demo.py
 python -B -X utf8 codex-flow/bilingual_demo.py
 python -B -X utf8 -m unittest discover -s codex-flow -p "test_*.py" -v
 ```
 
-The demo uses fixed reviewer responses and a temporary project. It deliberately omits a requirement and changes numeric constraints. A case marked `blocked` can be a successful test. Check for `"all_expected": true` at the end. The full 3C.2 suite has **167 tests** and can take several minutes. These checks run offline. Use the default `CODEX_FLOW_LANG=auto` for the test suite.
+The demo uses fixed reviewer responses and a temporary project. It deliberately omits a requirement and changes numeric constraints. A case marked `blocked` can be a successful test. Check for `"all_expected": true` at the end. The full 3D suite has **198 tests** and can take several minutes. These checks run offline. Use the default `CODEX_FLOW_LANG=auto` for the test suite.
+
+### Paired replay for 3D
+
+Use a trusted, separate 3C.2 checkout at commit `ccf874c`. The script imports Python code from that directory. Substitute its path below.
+
+```powershell
+python -B -X utf8 codex-flow/demo3d.py --compare "D:\codex-compass-3C.2"
+```
+
+Across 13 scenarios, 3C.2 matched 26 of 50 expectations and 3D matched 50 of 50. There were 24 improvements and zero regressions in this set. Use `--case redirect` to isolate the handoff after a course correction. Cases include allowed actions, so refusing everything would fail.
+
+The replay uses temporary projects, fixture reviews and simulated tool events. It does not launch training or deployments. Separately, `test_workspace3d.py` runs a small Python test suite through failure, repair, input invalidation and retest. These targeted cases cannot estimate long-term drift rates or verify live client event delivery.
 
 ### English and Chinese comparison
 

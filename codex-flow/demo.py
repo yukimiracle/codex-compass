@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Allow source-backed scenario fixtures.
 """Replay omission tests in an isolated installation. The three review sheets are fixtures."""
 import json
 import os
@@ -20,13 +21,13 @@ def load(path):
 
 
 class Probe:
-    def __init__(self, root):
+    def __init__(self, root, original=None):
         self.root = root
         install(root)
         self.folder = root / "work-items" / "CASE"
         self.source = root / "需求.txt"
         self.target = root / "交付.txt"
-        self.original = ["设备监控平台", "设备接入不少于1000台，采集周期不得超过5秒，历史记录保存不少于5年。",
+        self.original = original or ["设备监控平台", "设备接入不少于1000台，采集周期不得超过5秒，历史记录保存不少于5年。",
                          "系统不得使用模拟数据。", "断线时必须通知值班人员。"]
         self.source.write_text("\n".join(self.original), encoding="utf-8")
         self.call("index", "CASE", self.source.name)

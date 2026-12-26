@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: cover scoped authorization and supervision behavior.
 """Offline checks for the optional reviewer. No test launches Codex."""
 import json
 import os
@@ -34,6 +35,16 @@ def stream(text, *extra):
 
 
 class ReviewWorker(unittest.TestCase):
+    def test_snapshot_counts_only(self):
+        signals = dict(associated=1, unassigned=3, failed_tests=2)
+        p = dict(packet(), signals=signals)
+        prompt, _ = worker._request(p)
+        self.assertEqual(json.loads(prompt.splitlines()[-1]), p)
+        for invalid in (None, [], {}, dict(signals, path="secret"), dict(signals, associated="2"),
+                        dict(signals, unassigned=False), dict(signals, failed_tests=-1)):
+            with self.assertRaisesRegex(ValueError, "^invalid_packet$"):
+                worker._request(dict(p, signals=invalid))
+
     def test_closed_input_and_recursion(self):
         bad = [dict(packet(), level="private"), dict(packet(), file="private"),
                dict(packet(), history=[]), dict(packet(), misses=True), dict(packet(), progress=-1),

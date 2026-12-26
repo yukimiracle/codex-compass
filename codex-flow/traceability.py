@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D to check cited limits against the full deliverable.
 """Source-first gates. No network, prompts, or executable commands from task data."""
 import json
 import re
@@ -5,7 +6,7 @@ import i18n
 from verify import (blob, checked, digest, item, nonempty, project_file, read_json, require,
                     write_json, text_of)
 from source_parser import build_index
-from constraint_check import compare, obligation, extract
+from constraint_check import compare, conflicting_limits, obligation, extract
 
 
 def fingerprint(data):
@@ -264,6 +265,7 @@ def completion(name, stamp, files, results, details, save=False):
         require(isinstance(decisions, dict), "终审 decisions 结构错误")
         if set(decisions) - {x["unit"] for x in matrix}:
             errors.append(i18n.tr("终审含未知原文编号", "Audit references an unknown source ID"))
+    cited_by_file = {}
     for entry in matrix:
         sid = entry["unit"]
         ids = entry["requirements"]
@@ -292,6 +294,8 @@ def completion(name, stamp, files, results, details, save=False):
                 errors.append(sid + i18n.tr(" 无法在对应交付物中定位终审摘录", " Audit quote not found in the corresponding output"))
                 continue
             excerpts.setdefault(p, []).append(snippet)
+            if p in quote_required:
+                cited_by_file.setdefault(p, {})[snippet] = None
         if set(excerpts) != expected:
             errors.append(sid + i18n.tr(" 缺少对应文件证据", " Missing evidence for a required file"))
         if not quote_required:
@@ -301,6 +305,11 @@ def completion(name, stamp, files, results, details, save=False):
             errors.append(sid + i18n.tr(" 原文与交付证据缺乏对应内容", " Evidence does not match the source"))
         for mismatch in compare(entry["text"], evidence_text, lang=i18n.language):
             errors.append(sid + i18n.tr(" 交付证据 ", " delivery evidence: ") + mismatch)
+    # Only inspect files with located quotes. Scan each file once, even if
+    # many units refer to it, and keep contradictions scoped to their file.
+    for path, quotes in cited_by_file.items():
+        for mismatch in conflicting_limits(files[path]["text"], quotes, lang=i18n.language):
+            errors.append(path + " " + mismatch)
     # A requirement can span multiple units. Pool only evidence from its own file and links.
     by_unit = {entry["unit"]: entry for entry in matrix}
     for rid, refs in reverse.items():

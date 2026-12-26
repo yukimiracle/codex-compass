@@ -1,4 +1,4 @@
-# Using Codex Compass
+# Using Codex Compass 3D
 
 [Project home](../README.md) · [简体中文操作手册](../codex-flow/README.md)
 
@@ -7,6 +7,28 @@ Use this workflow when working from a brief, delivering in stages or checking it
 The same checks run for either language. Preserve the exact source text in extraction claims and actual delivery excerpts in audit evidence. A change from “at most” to “at least”, a change from years to days or a dropped prohibition can fail acceptance even if keywords match. Keep independent reviews for ambiguous terms and complex conditions. [Run the paired demo](../codex-flow/GUIDE-3C.2.md).
 
 Run the PowerShell examples from the **installed project root** with Python 3.8 or later. Local checks use the standard library. Replace `T1` with an unused task ID and adapt the sample paths and evidence to your work.
+
+## Resume, reconcile changes and check evidence in 3D
+
+Upgrade using the new installer in a separate checkout. Review project hooks after installing. Existing tasks retain their original baseline. Start a new revision to enable a working tree inventory and required test receipts. High-cost actions are checked against the original brief even after upgrading.
+
+After attaching the right task, check the following from the installed project root.
+
+```powershell
+$flow = "codex-flow/flow.py"
+python -X utf8 $flow mainline
+python -X utf8 $flow mainline focus --requirement R3 --next "Check a disconnect notification"
+python -X utf8 $flow change list
+python -X utf8 $flow workspace
+```
+
+A redirect supersedes older notes and focus entries. Unresolved changes block submission. Preserve the exact new request in the accepted successor's indexed sources and map it to a requirement. In the predecessor, run `change resolve CH-0001 incorporated --revision T2 --evidence "User decision and reference"`. Use `withdrawn` or `clarified` only when supported by the user’s decision. Detection is heuristic. Verify the latest user request even when the list is empty.
+
+Review every unmapped edit. Use `workspace relate src/notify.py --requirement R3 --evidence "Called by the alarm handler"` or `workspace external src/other.py --evidence "Confirmed independent task"` as appropriate. Recheck after further edits. The inventory compares file metadata and excludes links, common caches and build directories. Use disjoint relative `work_roots` in large projects to stay below 30,000 entries.
+
+Before starting, optionally add `tests` to the spec. Each entry needs an `id`, a `requirement`, a list of dependency paths in `files` and one exact `command`. Review and run the command yourself from the root. Compass only matches events. Passing requires paired Bash events, a zero exit code and unchanged contents of the output and listed inputs. Missing or stale evidence blocks submission. Unregistered failed suites are advisory.
+
+An optional `permissions` array narrows high-cost grants by `family` (train, dataset, bulk or deploy), `source`, `module` and `entry` (relative path or `*`). An empty array withholds all such grants. Without the array, Compass checks the goal and the source associated with that module. Formal negative findings require a fresh full review. Hook coverage depends on the client and recognizable commands. See the [3D examples](../codex-flow/GUIDE-3D.md).
 
 ## Choose how reviews run
 

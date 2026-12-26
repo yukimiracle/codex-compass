@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: cover scoped authorization and supervision behavior.
 """Command strings are synthetic hook inputs. Nothing is executed."""
 from pathlib import Path
 import sys
@@ -17,6 +18,15 @@ def note(text):
 
 
 class Activity(unittest.TestCase):
+    def test_compound_entries_and_new_internal_commands(self):
+        for entry in ("train_eval", "train_and_test", "check_and_train", "evaluate_train"):
+            self.assertEqual(command("python " + entry + ".py")["family"], "train", entry)
+        self.assertEqual(command("python train_and_deploy.py")["family"], "mixed")
+        self.assertEqual(command("python evaluate_and_batch_generate.py")["family"], "bulk")
+        self.assertFalse(command("python test_train.py")["high"])
+        for op in ("mainline", "change", "workspace"):
+            self.assertEqual(command("python codex-flow/flow.py " + op)["kind"], "internal")
+
     def test_script_and_note_signals(self):
         for script, text, kind in [
                 ("check_quality", "排查纹理问题", "investigate"),

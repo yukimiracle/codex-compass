@@ -1,10 +1,16 @@
-# Codex Compass
+# Codex Compass 3D
 
 [English](README.md) · **简体中文**
 
 **让 Codex 在长任务中及时发现漏掉的要求和越走越远的探索。** Compass 把需求原文保存在项目里，交付前逐项核对，还能在高成本操作执行前拦住偏航的路线。
 
 [离线演示](#离线演示) · [安装](#安装) · [第一次使用](#第一次使用) · [操作手册](codex-flow/README.md) · [Apache 2.0](LICENSE)
+
+## 3D 如何帮助长项目续做？
+
+恢复会话时，用 `mainline` 核对当前阶段、停止的路线和下一步。用 `change list` 查看新增要求，用 `workspace` 核对额外改动和必过测试。高成本操作还要核对原始授权与正式复核结果。
+
+[3D 使用与升级指南](codex-flow/GUIDE-3D.md) · [新旧版对照测试](TESTING.md) · [离线回放脚本](codex-flow/demo3d.py)
 
 ## 哪些问题容易被忽略？
 
@@ -119,7 +125,7 @@ Hook 只能观察匹配的工具调用。复杂脚本可能隐藏实际行为，
 
 - [操作手册](codex-flow/README.md) · [原文核对](codex-flow/GUIDE-2.5.md) · [经验管理](codex-flow/GUIDE-3A.md) · [变更与复核](codex-flow/GUIDE-3B.md) · [自动监督](codex-flow/GUIDE-3C.md) · [风险隔离](codex-flow/GUIDE-3C.1.md)
 - [测试方法和五组真实会话对照](TESTING.md) · [反馈问题](https://github.com/yukimiracle/codex-compass/issues)，请提供去除私人信息的最小复现示例。
-- [版本 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [随安装分发的许可证](codex-flow/LICENSE)
+- [历史版本 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [随安装分发的许可证](codex-flow/LICENSE)
 
 重新分发本工具或修改版时，请随附许可证，保留适用声明，并在修改过的文件中显著注明修改事实。具体要求见[许可证第 4 条](https://www.apache.org/licenses/LICENSE-2.0#redistribution)。
 

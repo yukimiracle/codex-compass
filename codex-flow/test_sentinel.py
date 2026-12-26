@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: cover scoped authorization and supervision behavior.
 """3C tests. CLI probes use local rules. Model dispatch is mocked in unit tests."""
 import hashlib
 import json
@@ -24,9 +25,11 @@ class HookTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.p = Probe(Path(temp.name).resolve())
+        self.root = Path(temp.name).resolve()
 
     def start(self, goal="交付图像工作流", constraints=None):
+        self.p = Probe(self.root, original=["图像工作流", goal + "。记录采集周期。",
+                                           "系统不得使用模拟数据。", "断线时必须通知值班人员。"])
         self.p.spec.update(goal=goal, constraints=constraints or [])
         self.p.write_inputs()
         self.p.call("start","CASE")
@@ -109,7 +112,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.state()["misses"],3)
         for content in ("采集周期","回退","采集周期"):
             self.p.target.write_text(content,encoding="utf8")
-            self.hook(event("Get-Location"))
+            self.hook(event("python probe.py"))
         s = self.state()
         self.assertEqual((s["progress"],s["misses"],s["level"]), (1,2,"review"))
         self.assertIsNone(load(self.p.folder/"direction.json")["branch"])

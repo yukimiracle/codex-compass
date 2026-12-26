@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Keep a revision's original inside its task directory.
 """End-to-end 3B exercises with isolated projects and clearly labelled review fixtures."""
 import json
 from pathlib import Path
@@ -211,10 +212,12 @@ class Direction(unittest.TestCase):
         p = self.p
         prior = (p.folder/"baseline.json").read_bytes()
         self.call("pause")
-        (p.root/"revised.txt").write_text("\n".join(p.original[:-1]),encoding="utf8")
-        self.call("index","REV","revised.txt")
         folder = p.folder.parent/"REV"
-        spec = dict(p.spec, sources=["revised.txt"], requirements=p.spec["requirements"][:-1])
+        (folder / "sources").mkdir(parents=True)
+        revised = "work-items/REV/sources/revised.txt"
+        (p.root / revised).write_text("\n".join(p.original[:-1]),encoding="utf8")
+        self.call("index","REV",revised)
+        spec = dict(p.spec, sources=[revised], requirements=p.spec["requirements"][:-1])
         del spec["coverage"]["SRC-0004"]
         save(folder/"spec.json",spec)
         for k, sheet in [("a",p.a),("b",p.b)]:

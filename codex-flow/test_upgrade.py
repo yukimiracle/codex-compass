@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Include the new payload in upgrade checks.
 """Exercise the installer using synthetic projects, never a live .codex/ directory."""
 import hashlib
 from itertools import product
@@ -82,7 +83,8 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(profile.exists())
         self.assertEqual(set(install.V3C), set(install.V3B).union(V3C_FILES))
         self.assertEqual(set(install.V3C11), set(install.V3C).union(NEW_FILES, ["LICENSE"]))
-        expected = {project / "codex-flow" / name for name in (*install.V3C, *NEW_FILES, "LICENSE", *I18N_FILES)}
+        self.assertEqual(set(install.V3C2), set(install.V3C11).union(I18N_FILES))
+        expected = {project / "codex-flow" / name for name in (*install.V3C2, *install.V3D_FILES)}
         hooks = project / ".codex" / "hooks.json"
         self.assertEqual({p for p in project.rglob("*") if p.is_file()},
                          expected | {project / "AGENTS.md", hooks})
@@ -113,7 +115,7 @@ class Upgrade(unittest.TestCase):
             (self.target / name).write_bytes(data.replace(b"\n", b"\r\n"))
         with patch.dict(install.V3C1, {name: fingerprint(data) for name, data in previous.items()}):
             changes = install.install(self.root)
-        self.assertEqual(set(changes), {self.target / name for name in (*previous, "LICENSE", *I18N_FILES)})
+        self.assertEqual(set(changes), {self.target / name for name in (*previous, "LICENSE", *I18N_FILES, *install.V3D_FILES)})
         self.assertEqual(changes[0], self.target / "LICENSE")
         self.assertEqual(install.install(self.root), [])
         self.assertEqual((self.target / "LICENSE").read_bytes(), self.license)

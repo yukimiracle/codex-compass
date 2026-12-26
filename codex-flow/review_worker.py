@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: validate bounded, anonymized progress counts.
 """Run one advisory, context-free Codex review of a small activity packet."""
 from contextlib import contextmanager
 import json
@@ -14,7 +15,7 @@ import i18n
 _CATEGORIES = {
     "goal": ("workflow", "training", "document", "software", "research", "general"),
     "level": ("review", "conflict", "decision"),
-    "reason": ("escalation", "boundary", "stagnation", "cost", "change", "budget", "experiment"),
+    "reason": ("escalation", "boundary", "stagnation", "cost", "change", "budget", "experiment", "permission"),
     "scope": ("bound", "unbound"),
 }
 _KINDS = "inspect edit evaluate investigate detect segment dataset train costly unknown".split()
@@ -23,6 +24,8 @@ _GUARD = "CODEX_FLOW_REVIEW_WORKER"
 _PROMPT = """你是独立方向审查员。只分析下方单个模块的事件摘要，不调用任何工具，不读取文件，不执行或批准操作。
 goal 是目标类别。history 按时间排序，batch 表示指定了样本，动作也可能尚未执行。
 progress 是已核实的进展计数，misses 是缺少进展证据的次数。level 和 reason 仅为规则提示。
+若有 signals，表示最近一次全任务快照中关联变更、未归属变更和未通过测试的计数，可能滞后。
+不能据此推定本模块造成失败。缺少快照时这些计数未知。
 独立判断动作是否推进目标。注意连续升级为准备数据或训练，也要区分计划内训练和不同样本对照。
 符合方向选 on_track，证据不足选 unclear，偏航选 drifting，明确冲突选 conflict，停滞选 stuck。
 evidence 填最相关的一项事件编号 n。reason 写依据，next 写仅涉及该模块的最小核验或纠偏步骤。
@@ -31,6 +34,8 @@ evidence 填最相关的一项事件编号 n。reason 写依据，next 写仅涉
 _EN_PROMPT = """Independently review this module summary only. No tools, files, commands or authorization.
 The goal is a category. History is chronological. A batch indicates a sample. An action may be pending.
 Progress counts verified gains. Misses count gaps in evidence. Level and reason are advisory.
+Optional signals count associated changes, unassigned changes and tests without a current pass across the task.
+The snapshot may be stale. Do not attribute project counts to this module. Absent counts are unknown.
 Distinguish planned training and new samples from drift into dataset preparation or training.
 Choose on_track, unclear, drifting, conflict or stuck. Use unclear if evidence is insufficient.
 Set evidence to the most relevant event number n. Give a reason and one minimal check in next.
@@ -52,11 +57,16 @@ def _count(value):
 
 def _request(packet):
     """An extra field or a free-text value must never cross this boundary."""
-    if (type(packet) is not dict or set(packet) != set(_CATEGORIES) | {"history", "progress", "misses"}
+    if (type(packet) is not dict or set(packet) - {"signals"} != set(_CATEGORIES) | {"history", "progress", "misses"}
             or any(type(packet[k]) is not str or packet[k] not in v for k, v in _CATEGORIES.items())
             or not _count(packet["progress"]) or not _count(packet["misses"])
             or type(packet["history"]) is not list or not 1 <= len(packet["history"]) <= 32):
         raise ValueError("invalid_packet")
+    if "signals" in packet:
+        signals = packet["signals"]
+        if (type(signals) is not dict or set(signals) != {"associated", "unassigned", "failed_tests"}
+                or not all(_count(value) for value in signals.values())):
+            raise ValueError("invalid_packet")
     numbers = []
     for event in packet["history"]:
         if (type(event) is not dict or set(event) != {"n", "kind", "batch"}

@@ -1,4 +1,5 @@
-"""3C.1 scoped activity journal, preflight and bounded reviewer dispatch."""
+# Modified for Codex Compass 3D: verified permission gates, progress and advisory signals.
+"""3D scoped activity journal, preflight and bounded reviewer dispatch."""
 from contextlib import contextmanager
 import json
 import os
@@ -12,11 +13,13 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import activity
+import permissions
+from permissions import ALLOW, _families
 import i18n
 import direction
 import outline
 import scope
-from verify import ROOT, LOCAL, checked, item, read_json, write_json, require
+from verify import ROOT, LOCAL, checked, item, read_json, write_json, require, frozen
 
 LEVEL = dict(normal="正常", watch="轻微偏移", review="疑似偏航",
              conflict="明确冲突", decision="涉及总体目标改变")
@@ -25,75 +28,12 @@ WHY = dict(escalation="多次从排查转向新的检测或分割方法",
            stagnation="长期未见新增验收依据", change="需要核对目标变更",
            budget="全局高成本操作预算已耗尽", legacy="既有风险尚未定位或复核",
            experiment="已执行高成本探索，需核对本模块的实际收益与探索预算",
-           paused="探索已暂停", unknown="无法确认操作归属")
+           paused="探索已暂停", unknown="无法确认操作归属",
+           permission="原文授权未覆盖该动作、模块或入口，先核对原文和 permissions",
+           judgment="正式方向复核判定存在冲突或偏航，先纠偏并重新复核")
 RANK = list(LEVEL)
 CHAIN = {"investigate", "detect", "segment"}
 LABELS = dict(dataset="准备训练集", train="训练模型", deploy="部署到生产", bulk="批量生成")
-ALLOW = dict(
-    train=r"训练模型|模型训练|训练.{0,8}(?:模型|网络)|微调|"
-          r"\b(?:(?:re|pre)?train(?:ing)?|fine[ -]?tun(?:e|ing))\b"
-          r"(?![ -](?:schedules?|timetables?|times?|stations?|tickets?|sets?|data\w*|materials?)\b)",
-    dataset=r"(?:构建|制作|准备|生成|收集)(?:训练集|训练数据|数据集)|"
-            r"\b(?:prepare|build|create|generate|collect|preprocess)\b.{0,36}"
-            r"\b(?:data[ -]?sets?|training (?:data|sets?))\b",
-    deploy=r"部署|上线|\b(?:re)?deploy(?:ment|ing)?\b|\brelease to production\b",
-    bulk=r"批量(?:生成|推理|渲染)|\b(?:batch|bulk)[ -](?:image )?(?:generat(?:e|ion)|render(?:ing)?|inference)\b|"
-         r"\b(?:generate|render)\b.{0,40}\b(?:in (?:batches|bulk)|batches? of)\b")
-# Prohibitions can name a family without an action verb. Such a mention
-# alone must never authorize the corresponding command.
-EXCLUDE = dict(train=r"训练|\b(?:(?:re|pre)?trained|fine[ -]?tuned)\b",
-               dataset=r"训练集|数据集|训练数据|\b(?:data[ -]?sets?|training (?:data|sets?))\b",
-               deploy=r"\b(?:(?:re)?deploy(?:ments?|ed)|released to production)\b",
-               bulk=r"批量|\b(?:batch(?:es)?|bulk)\b")
-NEG = re.compile(
-    r"不|仅|禁止|不得|避免|拒绝|无须|无需|排除|模拟|示例|防止|检查|阻止|"
-    r"\b(?:without|avoid|never|no|not|cannot|\w+n['’]t|forbid(?:den)?|prohibit(?:ed)?|"
-    r"prevent|ban(?:ned)?|disallow(?:ed)?|exclude[ds]?|unauthori[sz]ed|skip(?:ped)?|"
-    r"disable[ds]?|out of scope|off[ -]limits)\b", re.I)
-REFERENCE = re.compile(
-    r"[?？]|文档|说明|教程|计划|讨论|只读|脚本|命令|"
-    r"^\s*(?:test|study|evaluate|inspect|describe|compare|analy[sz]e)\b|"
-    r"\b(?:docs?|documentation|document|examples?|guides?|tutorials?|reports?|logs?|"
-    r"scripts?|commands?|plans?|planning|read|explain|discuss|review|simulate|mock|dry[ -]?run)\b", re.I)
-
-
-def _action(match):
-    """Filter individual references so an explicit second action still counts."""
-    before = match.string[:match.start()]
-    after = match.string[match.end():]
-    if re.search(r"\bfor\s+(?:model\s+)?$", before, re.I):
-        return False
-    if re.search(r"\b(?:data[ -]?sets?|data|tools?|pipelines?|scripts?)\s+to\s+$", before, re.I):
-        return False
-    if re.match(r"[ -](?:config(?:uration)?s?|pipelines?|tools?|workflows?|utilities|utility|code)\b",
-                after, re.I):
-        return bool(re.search(r"\b(?:run|execute|start|launch)\s+(?:(?:a|the|our|model)\s+)*$", before, re.I))
-    return True
-
-
-def _families(text, boundary=False):
-    """Separate goal scope from exclusions. A negative always wins for its family."""
-    allowed, excluded = set(), set()
-    # Python treats both Han characters and Latin letters as word characters.
-    # Keep mixed prohibitions like 禁止training visible to English word boundaries.
-    text = re.sub(r"(?<=[\u3400-\u9fff])(?=[a-z])|(?<=[a-z])(?=[\u3400-\u9fff])", " ", text, flags=re.I)
-    for clause in re.split(r"[。；;\n]|(?<=[.!?])\s+|"
-                           r"(?:[,，]\s*|\s+but\s+)(?=禁止|不得|不要|避免|(?:but )?(?:do not|don't|no|never|avoid)\b)|"
-                           r"\s+(?=without (?:deployment|training|fine[ -]?tuning|batch generation)\b)",
-                           text, flags=re.I):
-        negative = boundary or NEG.search(clause)
-        if not negative and REFERENCE.search(clause):
-            continue
-        if not negative:
-            # Editing train.py does not request training.
-            clause = re.sub(r"(?<!\S)\S+\.(?:py|sh|ps1|cmd|bat|exe|js|ts|rb)\b", "", clause, flags=re.I)
-        for family, pattern in ALLOW.items():
-            if negative:
-                if re.search(pattern, clause, re.I) or re.search(EXCLUDE[family], clause, re.I):
-                    excluded.add(family)
-            elif any(_action(m) for m in re.finditer(pattern, clause, re.I)):
-                allowed.add(family)
-    return allowed - excluded, excluded
 
 
 def category(text):
@@ -147,7 +87,7 @@ def _locked(name, key, existing=False):
         except FileExistsError:
             time.sleep(.025)
     else:
-        raise ValueError("3C 监督记录忙，请复查")
+        raise ValueError("3D 监督记录忙，请复查")
     try:
         if existing and not path.is_file():
             raise FileNotFoundError
@@ -172,13 +112,16 @@ def _track(s, module, route):
 def _gain(s, report, d, spec):
     if not report or report.get("error") or report.get("draft"):
         return
+    pending = {t["requirement"] for t in report.get("workspace", {}).get("tests", [])
+               if t["status"] != "pass"}
     passed = {r["id"]:r["file"] for r in report["results"]
-              if r.get("file") and r.get("sha256") and r["status"]=="pass"}
+              if r.get("file") and r.get("sha256") and r["status"]=="pass" and r["id"] not in pending}
     new = set(passed).difference(s["seen"]) if "baseline" in s else set()
     s.update(baseline=True, seen=sorted(set(passed).union(s["seen"])))
     if not new:
         return
     s.update(progress=s["progress"]+len(new), misses=0, last_gain=s["n"], variants=[], next_check=24)
+    s.pop("recap", None)
     if not d:
         return
     plan = d["plan"]
@@ -212,8 +155,43 @@ def _plan(name, hint):
     return category(d["plan"]["goal"]), d, spec
 
 
+def classified(name, event):
+    """Include named project entry points, even if their filenames are generic."""
+    data = event.get("tool_input")
+    if not name or not isinstance(data, dict) or not ("command" in data or "cmd" in data):
+        return activity.features(event)
+    try:
+        d, _ = direction._read(name)
+        grants = d["origin"].get("permissions", [])
+    except (OSError, ValueError, KeyError):
+        # A broken direction file must not conceal a registered entry.
+        path = checked(item(name) / "spec.json")
+        grants = read_json(path).get("permissions", []) if path.is_file() else []
+    named = {Path(g["entry"]): g["family"] for g in grants if g["entry"] != "*"}
+    def registered(script):
+        family = named.get(permissions.entry_path(event, script))
+        if family:
+            return activity._label(family if family in ("train", "dataset") else "costly", family)
+    return activity.features(event, registered=registered if named else None)
+
+
+def _verified_plan(name):
+    """Use the same originals, extraction sheets and frozen spec as acceptance."""
+    import workspace3d
+    details = {}
+    spec, stamp = frozen(name, details)
+    d, _ = direction._load(name, stamp["spec"])
+    workspace3d.verified_origin(name, d)
+    plan = d["plan"]
+    require(plan["goal"] == spec["goal"] and plan["constraints"] == spec.get("constraints", []),
+            "大纲与冻结目标或约束不一致")
+    matrix = details.get("matrix", [])
+    permissions.validate_permissions(name, spec, plan, matrix)
+    return category(plan["goal"]), d, spec, matrix
+
+
 def _cost(f, d, spec):
-    """Check the approved goal independently of the risk overlay."""
+    """Check outline policy. A separate source grant is required for admission."""
     if not f["high"]:
         return None
     if f["family"]=="mixed":
@@ -258,6 +236,9 @@ def _label(r):
 def _summary(s):
     """Keep the old watch summary while retaining every independent hold."""
     candidates = s["holds"] + [t for t in s["tracks"].values() if t["level"]=="watch"]
+    if s.get("recap"):
+        candidates.append(dict(level="watch", reason="stagnation", module=None, route=None,
+                               n=s["recap"]["n"]))
     s["chain_hold"] = any(h["reason"]=="escalation" for h in s["holds"])
     if not candidates:
         s.update(level="normal",action=0)
@@ -275,6 +256,17 @@ def _restriction(s,d,module,route,high):
     risks = list(s["holds"])
     if d:
         risks.extend(direction.scoped_risks(d).values())
+        # Redirects, unclear verdicts and sibling approvals cannot resolve a
+        # negative full-task review. Scoped reviews keep their existing risks.
+        for row in reversed(d["log"]):
+            if row["kind"] != "judgment" or row.get("target"):
+                continue
+            verdict = row["review"]["verdict"]
+            if verdict == "on_track":
+                break
+            if verdict in ("conflict", "drifting"):
+                risks.append(_location(None, None, "conflict", "judgment", s["n"]))
+                break
         if d["abandoned"] or d["proposal"]:
             risks.append(_location(None,None,"decision","change",s["n"]))
         branch=d.get("branch")
@@ -295,7 +287,7 @@ def _activity(s, f, event):
     varied = (f["batch"] and ok and f["variant"] not in s["variants"] and len(s["variants"]) < 64)
     if varied:
         s["variants"].append(f["variant"])
-    else:
+    elif f["kind"] != "inspect":
         s["misses"] += 1
     row = dict(n=s["n"], kind=f["kind"], batch=bool(varied))
     s["history"] = (s["history"] + [row])[-32:]
@@ -313,10 +305,15 @@ def _signal(s, f, goal, cost, trigger, change):
     # Only a related action can escalate this chain. Interleaved reads and edits
     # contribute to the backstop but cannot erase the series.
     since = max(s.get("resolved", 0), s["last_gain"])
-    seq = [x["kind"] for x in s["history"] if x["n"] > since and x["kind"] in CHAIN][-5:]
+    seq = []
+    for row in s["history"]:
+        kind = row["kind"]
+        if row["n"] > since and kind in CHAIN and (not seq or kind != seq[-1]):
+            seq.append(kind)
+    seq = seq[-5:]
     if (goal != "training" and f["kind"] in ("detect", "segment") and
             len(seq) >= 2 and sum(x in ("detect","segment") for x in seq) >= 1):
-        if len(seq) >= 3 and sum(x in ("detect","segment") for x in seq) >= 2:
+        if len(seq) >= 3 and {"detect", "segment"}.issubset(seq):
             return "review", "escalation"
         if s["misses"] < s.get("next_check", 24):
             return "watch", "escalation"
@@ -326,9 +323,18 @@ def _signal(s, f, goal, cost, trigger, change):
 
 
 def _packet(s, name):
-    return dict(goal=s["goal"], scope="bound" if name else "unbound",
-                history=list(s["history"]), level=s["level"], reason=s["reason"],
-                progress=s["progress"], misses=s["misses"])
+    packet = dict(goal=s["goal"], scope="bound" if name else "unbound",
+                  history=list(s["history"]), level=s["level"], reason=s["reason"],
+                  progress=s["progress"], misses=s["misses"])
+    if name:
+        import workspace3d
+        try:
+            counts = workspace3d.summary(name)
+            packet["signals"] = {key: counts[key] for key in ("associated", "unassigned", "failed_tests")}
+        except (OSError, KeyError, TypeError, ValueError):
+            # Missing readings are unknown, never evidence of zero failures.
+            pass
+    return packet
 
 
 def _reserve(s, name, track=None):
@@ -401,7 +407,10 @@ def message(s, track=None):
         return ""
     key=(_track_id(track["module"],track["route"]) if track else s.get("focus"))
     view=track or s
-    msg = "3C " + LEVEL[view["level"]] + "，" + WHY[view["reason"]] + "。"
+    if view["level"] == "watch" and view.get("reason") == "stagnation":
+        return i18n.tr("3D 跨路线复盘。累计多次操作未增加验收证据，请核对主目标、当前需求和下一步最小验证。本提示不扩大限制。",
+                       "3D cross-route check. No new acceptance evidence. Revisit the goal, active requirement and smallest next check. No extra hold.")
+    msg = "3D " + LEVEL[view["level"]] + "，" + WHY[view["reason"]] + "。"
     if i18n.en():
         return i18n.risk_message(s, view, key)
     if view["level"]=="watch":
@@ -442,6 +451,9 @@ def resolve(name):
             return (row.get("module")==target["module"] and
                     (not target["route"] or row.get("route")==target["route"]))
         s["holds"]=[r for r in s["holds"] if not covered(r)]
+        if not target:
+            s.pop("recap", None)
+            s["next_check"] = s["misses"] + 24
         for key,t in s["tracks"].items():
             if covered(t):
                 t.update(level="normal",resolved=s["n"],next_check=t["misses"]+24)
@@ -457,7 +469,7 @@ def _hold(name,s,r,what):
         return False
     if name and direction._path(name).is_file():
         d,token=direction._read(name)
-        label=("3C "+LEVEL[r["level"]] + "，"+WHY[r["reason"]]+"。"+_label(r)+
+        label=("3D "+LEVEL[r["level"]] + "，"+WHY[r["reason"]]+"。"+_label(r)+
                "，暂停受影响的扩展操作并复核。")
         if direction._risk(d,[label],what,r):
             direction._save(name,d,token)
@@ -490,7 +502,7 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
     """Return (context, deny). Route and reserve under one short task lock."""
     what=event["hook_event_name"]
     pre=what=="PreToolUse"
-    f=activity.features(event)
+    f=classified(name, event)
     if f["kind"]=="internal":
         return "",False
     if pre and not f["high"] and f["kind"] not in ("detect","segment"):
@@ -500,10 +512,20 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
     packet=None
     held_cost=False
     with _locked(name,key) as s:
-        goal,d,spec=_plan(name,hint)
+        if pre and f["high"] and name:
+            try:
+                goal,d,spec,matrix = _verified_plan(name)
+            except (OSError, KeyError, TypeError, ValueError, RuntimeError):
+                _decision(s, None, None, False, "baseline")
+                return i18n.tr("3D 高成本操作未执行。请核对冻结基线、原文、提取答卷和权限配置。",
+                               "3D high-cost operation denied. Check the frozen baseline, originals, extractions and permissions."), True
+        else:
+            goal,d,spec=_plan(name,hint)
         plan=d["plan"] if d else None
         module,route=scope.locate(event,plan,spec)
         cost=_cost(f,d,spec)
+        if pre and f["high"] and not cost and module:
+            cost = permissions.restriction(f["family"], module, event, spec, plan, matrix)
         if trigger and d and what != "UserPromptSubmit":
             # A step/milestone can change while another module has pending risks.
             trigger=any(r["scope"]=="project" for r in direction.scoped_risks(d).values())
@@ -526,16 +548,16 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
                                not t.get("cost_reviewed") and hold.get("reason")=="escalation")
                 if not held_cost:
                     if i18n.en():
-                        return ("3C.2 Hold for " + i18n.scope_text(hold) + ". " +
+                        return ("3D Hold for " + i18n.scope_text(hold) + ". " +
                                 i18n.WHY.get(hold.get("reason"), "Pending review") +
                                 ". Verify this route before retrying."), True
-                    return ("3C.1 "+_label(hold)+"仍受限制，"+
+                    return ("3D "+_label(hold)+"仍受限制，"+
                             WHY.get(hold.get("reason"),"方向待复核")+"。先复验该路线，其他独立模块可继续。"),True
             elif not cost:
                 if f["high"] and not module:
                     _decision(s,module,route,False,"unknown",limit)
-                    return i18n.tr("3C.1 高成本入口归属不明，先核对模块、路线与依赖。",
-                                   "3C.2 Unknown high-cost entry point. Verify the module, route and dependencies."),True
+                    return i18n.tr("3D 高成本入口归属不明，先核对模块、路线与依赖。",
+                                   "3D Unknown high-cost entry point. Verify the module, route and dependencies."),True
                 if f["high"]:
                     s["admitted"]+=1
                     _decision(s,module,route,True,"in_scope",limit)
@@ -568,6 +590,12 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
                 s["alarms"]+=1
                 packet=_reserve(s,name,t)
                 ticket=[s["alarms"],s["reviews"][-1]["time"]]
+        recap = False
+        if s["misses"] >= s.get("next_check", 24):
+            s["next_check"] = s["misses"] + 24
+            if level == "normal" and not s["holds"] and not pre:
+                s["recap"] = dict(n=s["n"], misses=s["misses"])
+                recap = True
         _summary(s)
         active=fresh or pre or (t["level"] in ("review","conflict","decision") and
                (cost or f["kind"] in CHAIN or s["n"]%8==0))
@@ -575,9 +603,11 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
         _launch(name,key,packet,ticket)
         s=get(name,key)
         t=s["tracks"].get(_track_id(module,route),t)
+    if recap:
+        return message(s), False
     if not active:
         return "",False
-    return message(s,t) or (i18n.tr("3C.1 本次操作需复核。", "3C.2 Review required.") if pre else ""),pre
+    return message(s,t) or (i18n.tr("3D 本次操作需复核。", "3D Review required.") if pre else ""),pre
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--dispatch"]:

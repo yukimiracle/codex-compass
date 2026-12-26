@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Explain permission and direction decisions.
 """Presentation only. Never translate, fingerprint or replace user evidence here."""
 import os
 import re
@@ -95,6 +96,8 @@ def scope_text(risk):
 
 
 WHY = {
+    "permission": "The frozen source does not authorize this family, module and entry",
+    "judgment": "A direction reviewer reported conflict or drift",
     "escalation": "Repeated detection or segmentation without verified progress",
     "cost": "The goal does not authorize this high-cost operation",
     "boundary": "The action conflicts with a project boundary",
@@ -109,7 +112,7 @@ WHY = {
 
 
 def risk_message(state, view, track):
-    msg = "3C.2 " + view["level"] + ". " + WHY.get(view["reason"], "Pending direction review") + ". "
+    msg = "3D " + view["level"] + ". " + WHY.get(view["reason"], "Pending direction review") + ". "
     if view["level"] == "watch":
         return msg + "Compare results under the same conditions against the original goal."
     scopes = list(dict.fromkeys(scope_text(r) for r in state["holds"]))

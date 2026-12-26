@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Use the shared reserved path check.
 """Project-relative ownership for 3C.1. Return registered IDs only, never paths."""
 from collections import defaultdict
 from pathlib import Path, PureWindowsPath
@@ -75,7 +76,7 @@ def _project_path(value, base):
     for part in path.parts:
         if part != path.anchor:
             require(part == part.rstrip(" .") and ":" not in part and
-                    not PureWindowsPath(part).is_reserved(), "路径歧义")
+                    not verify.reserved(part), "路径歧义")
     return verify.checked(base / path)
 
 

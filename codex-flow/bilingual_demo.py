@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Use explicit original permissions for both modules.
 """Paired CLI/Hook integration scenarios, fixed review fixtures, no network or GPU jobs."""
 import json
 import os
@@ -142,7 +143,8 @@ def check_guard(trial, record):
     en = trial.lang == "en"
     goal = ("Deliver a ComfyUI workflow. Generate images in batches for hands and clothing." if en
             else "交付 ComfyUI 工作流，批量生成手部和服装的对照图。")
-    lines = ["Check hands", "Check clothing"] if en else ["检查手部","检查服装"]
+    lines = (["Generate images in batches for hands.", "Generate images in batches for clothing."]
+             if en else ["批量生成手部对照图。", "批量生成服装对照图。"])
     paths = ["hands/result.txt","cloth/result.txt"]
     trial.register(goal,lines,paths,lines)
     modules={k:dict(title=lines[i],requirements=["R"+str(i+1)],depends=[])

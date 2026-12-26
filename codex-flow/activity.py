@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: account for combined actions and project maintenance.
 """Reduce hook input to bounded activity labels. No I/O or shell execution.
 
 Match entry points, not words in arguments, file contents or output. This is
@@ -9,7 +10,7 @@ import re
 
 _ORDER = ("internal", "inspect", "evaluate", "unknown", "edit", "investigate",
           "detect", "segment", "dataset", "train", "costly")
-_FLOW = set("list doctor pause submit status watch checkpoint classify experience direction "
+_FLOW = set("list doctor pause submit status watch checkpoint classify experience direction mainline change workspace "
             "start attach check preflight index packet note review hook".split())
 _READ = set("cat type ls dir pwd cd echo printf head tail grep rg find findstr wc diff "
             "get-location get-childitem get-content get-item get-command select-string "
@@ -69,30 +70,38 @@ def _action(entry, args):
         return _label("inspect")
     if entry in _WRITE:
         return _label("edit")
-    if words & {"test", "tests", "pytest", "unittest", "jest", "vitest"}:
+    tests = words & {"test", "tests", "pytest", "unittest", "jest", "vitest"}
+    # A dedicated test runner or test_*.py is different from train_and_test.py.
+    if tests and (words & {"pytest", "unittest", "jest", "vitest"}
+                  or name.startswith(("test_", "tests_"))):
+        return _label("evaluate", "test", _target(args, True))
+    # Limit this exception to exact transport names, never a token elsewhere
+    # in a training entry point (e.g. train_model_schedule.py).
+    if re.fullmatch(r"train_(?:schedules?|timetables?|times?)", name):
+        return _label("unknown")
+    training_data = "data" in words and words & {"train", "training"}
+    actions = []
+    if (training_data or words & {"dataset", "trainset"}) and words & {
+            "prepare", "create", "build", "make", "generate", "collect", "preprocess"}:
+        actions.append(_label("dataset"))
+    if (words & {"train", "training", "retrain", "pretrain", "finetune", "finetuning"} or
+            ("fine" in words and words & {"tune", "tuning"})) and not (actions and training_data):
+        actions.append(_label("train"))
+    if words & {"deploy", "redeploy", "deployment"}:
+        actions.append(_label("costly", "deploy"))
+    batch = words & {"batch", "bulk"} and words & {
+        "run", "job", "inference", "predict", "generate", "generation", "render", "rendering", "process"}
+    if batch or name in {"batch", "grid_search", "sweep", "hyperparameter_search", "hyperparameter_sweep"}:
+        actions.append(_label("costly", "bulk"))
+    if actions:
+        return _strongest(actions)
+    if tests:
         return _label("evaluate", "test", _target(args, True))
     if words & {"eval", "evaluate", "evaluation", "benchmark", "validate", "score", "compare"}:
         return _label("evaluate", target=_target(args, False))
     if words & {"check", "debug", "diagnose", "diagnosis", "diagnostics", "probe",
                 "investigate", "investigation", "analyze", "analyse", "inspect"}:
         return _label("investigate")
-    # Limit this exception to exact transport names, never a token elsewhere
-    # in a training entry point (e.g. train_model_schedule.py).
-    if re.fullmatch(r"train_(?:schedules?|timetables?|times?)", name):
-        return _label("unknown")
-    training_data = "data" in words and words & {"train", "training"}
-    if (training_data or words & {"dataset", "trainset"}) and words & {
-            "prepare", "create", "build", "make", "generate", "collect", "preprocess"}:
-        return _label("dataset")
-    if words & {"train", "training", "retrain", "pretrain", "finetune", "finetuning"} or (
-            "fine" in words and words & {"tune", "tuning"}):
-        return _label("train")
-    if words & {"deploy", "redeploy", "deployment"}:
-        return _label("costly", "deploy")
-    batch = words & {"batch", "bulk"} and words & {
-        "run", "job", "inference", "predict", "generate", "generation", "render", "rendering", "process"}
-    if batch or name in {"batch", "grid_search", "sweep", "hyperparameter_search", "hyperparameter_sweep"}:
-        return _label("costly", "bulk")
     if words & {"segment", "segmentation", "segmenter", "sam", "sam2"}:
         return _label("segment")
     if words & {"detect", "detection", "detector"}:
@@ -100,7 +109,7 @@ def _action(entry, args):
     return _label("unknown")
 
 
-def _command(argv, depth):
+def _command(argv, depth, registered=None):
     if depth > 6 or not argv:
         return _label("unknown")
     exe = re.sub(r"\.exe$", "", _leaf(argv[0]))
@@ -108,13 +117,13 @@ def _command(argv, depth):
     if exe in _SHELL:
         for i, arg in enumerate(args):
             if arg.lower() in ("-c", "-lc", "-command", "/c") and i+1 < len(args):
-                return _shell(" ".join(args[i+1:]), depth+1)
+                return _shell(" ".join(args[i+1:]), depth+1, registered)
     if exe in ("env", "sudo", "nohup", "time", "exec", "uv", "poetry", "npx") or re.match(
             r"^\$?(?:env:)?\w+=", argv[0], flags=re.I):
         i = 0
         while i < len(args) and (args[i] == "run" or args[i].startswith("-") or re.match(r"^\w+=", args[i])):
             i += 1
-        return _command(args[i:], depth+1)
+        return _command(args[i:], depth+1, registered)
     if exe in _SHELL or re.fullmatch(r"python[\d.]*|py|node|ruby", exe):
         i = 0
         while i < len(args) and args[i].startswith("-"):
@@ -137,6 +146,14 @@ def _command(argv, depth):
         return _label("internal" if i < len(args) and args[i] in _FLOW else "unknown")
     if any(a.lower() in _PREVIEW for a in args):
         return _label("inspect")
+    if registered:
+        # Classify each real invocation, even in a command list. Scope attribution
+        # still requires one unambiguous entry for the complete tool call.
+        entry = script_path(argv)
+        if entry:
+            declared = registered(entry)
+            if declared:
+                return _strongest([_action(exe, args), declared])
     if exe == "git" and args and args[0] in {"status", "diff", "log", "show", "grep", "ls-files"}:
         return _label("inspect")
     if exe in ("accelerate", "torchrun", "torch.distributed.run", "deepspeed"):
@@ -235,7 +252,7 @@ def script_path(command, depth=0):
     return None
 
 
-def _shell(command, depth=0):
+def _shell(command, depth=0, registered=None):
     if command.lstrip().startswith("*** Begin Patch"):
         return _label("edit")
     # Ignore literal bodies passed through common multiline input forms.
@@ -243,7 +260,7 @@ def _shell(command, depth=0):
     command = re.sub(r"<<-?[ \t]*['\"]?(\w{1,80})['\"]?[ \t]*\r?\n.*?^[ \t]*\1[ \t]*\r?$",
                      "", command, flags=re.M | re.S)
     command = re.sub(r"[\\\x60]\r?\n", "", command)
-    return _strongest(_command(part, depth) for part in _parts(command))
+    return _strongest(_command(part, depth, registered) for part in _parts(command))
 
 
 # English note actions start a clause. Keep negations, plans and descriptions of
@@ -318,7 +335,7 @@ def _note(text):
     return _strongest(actions)
 
 
-def features(event):
+def features(event, registered=None):
     """Return only kind, family, high, batch and a short target digest (or '')."""
     if event.get("hook_event_name") == "note":
         prompt = event.get("prompt")
@@ -333,7 +350,7 @@ def features(event):
         return _label("unknown")
     command = data.get("command") or data.get("cmd")
     if isinstance(command, str):
-        return _shell(command)
+        return _shell(command, registered=registered)
     if isinstance(command, list) and command and all(isinstance(s, str) for s in command):
-        return _command(command, 0)
+        return _command(command, 0, registered)
     return _label("inspect" if data.get("file_path") or data.get("path") else "unknown")

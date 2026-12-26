@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Include change and scope records in fast checks.
 """Task-local change detection and bounded history. Verification stays in flow.py."""
 import json
 from i18n import tr
@@ -10,7 +11,8 @@ KEEP = 32
 EVENTS = {"SessionStart", "PostToolUse", "UserPromptSubmit", "Stop", "checkpoint",
           "note", "start", "attach", "submit", "check", "index", "review", "preflight"}
 WATCH = ("spec.json", "baseline.json", "source_index.json", "extraction_a.json",
-         "extraction_b.json", "reviews.json", "final_audit.json", "direction.json")
+         "extraction_b.json", "reviews.json", "final_audit.json", "direction.json",
+         "workspace_links.json", "mainline_state.json", "workspace_origin.json")
 
 
 def _fingerprint(name):
@@ -25,6 +27,9 @@ def _fingerprint(name):
         sources = read_json(folder / "source_index.json")["sources"]
     paths.update(source_path(name, p) for p in sources)
     paths.update(project_file(p) for p in {row["file"] for row in spec.get("requirements", [])})
+    for test in spec.get("tests", []):
+        paths.update(project_file(p) for p in test["files"])
+        paths.add(checked(folder / ("test-" + test["id"] + ".json")))
     records = []
     for p in sorted(paths):
         try:

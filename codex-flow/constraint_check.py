@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D to bind conditions to actions and detect conflicting limits.
 """Literal Chinese and English requirement checks. Flag ambiguities for review."""
 from decimal import Decimal
 import re
@@ -123,6 +124,7 @@ _VERSION = re.compile(r"(?<![a-z0-9])(?:v|(?:版本|version)\s*v?)\s*\d+(?:\.\d+
 # “能不能” asks a question. Preserve prohibitions after nouns ending in 能,
 # such as “功能不能删除” and “性能不能下降”.
 _FORBID = re.compile(r"禁止|严禁|不得|不可(?!用性)|不允许|不应(?!用)|"
+                     r"(?:必须|务必|应当|须)不(?!仅|但|必|用)|^不(?=通知|发送|上传|下载|启用|开启|删除|保存|报警|告警)|"
                      r"(?:(?<!能)|(?<=[功性节智储产电技动]能))不能|不准|不支持|不兼容|"
                      r"\b(?:(?:must|shall|should|may|can|do|does|will) not|cannot|never|"
                      r"(?:must|should|do|does|ca|wo)n['’]t|prohibit(?:s|ed)?|forbid(?:s|den)?|"
@@ -140,6 +142,9 @@ _WEAK = re.compile(r"建议|可选|尽量|提议|酌情|无需|不必|不用|可
                    r"(?:do|does)(?: not|n['’]t) have to)\b", re.I)
 _WHEN = re.compile(r"(?:若|如果|一旦|除非|只有|仅当|(?<![应适相正恰充])当(?!前|中|地)|在(?=[^,;。\n]{1,32}情况下))"
                    r"([^,;。|\n]{1,60}?)(?:情况下|时(?!间|长|限|钟)|则|才|(?=[,;。|\n]|$))")
+# A bare event can introduce the same condition as 当…时. Avoid splitting
+# ordinary metric names (响应时间, 采集时长) and phrases such as 同时在线.
+_AT_TIME = re.compile(r"^在?([^,;。|\n]{1,40}?)(?<![同及实按适随临小耗延定届])时(?!间|长|限|钟|段|效|延|序|区)")
 _START = re.compile(r"(?:自|从|在)?((?:收到|接到|验收|交付|签订|签署|合同|故障|上线|开通|发现|通知).{0,15}?)(?:起|后|之日起)(?=\s*\d)")
 _WHEN_EN = re.compile(r"\b(only if|if|when|unless|provided that)\s+(.+?)(?=\s+then\b|$)", re.I)
 _COMPAT = re.compile(r"兼容(?!性)|适配|支持(?!度)|遵循|符合|提供|交付|出具|按期提交|国产化部署|"
@@ -254,9 +259,8 @@ def _facts(clause):
             yield Claim(kind, key, m.group())
         rest = regex.sub(lambda m: " " * len(m.group()), rest)
     yield from _measurements(rest)
-    for regex in (_WHEN, _START):
-        for m in regex.finditer(clause):
-            yield Claim("条件", _action(m[1]), m.group())
+    for m in _START.finditer(clause):
+        yield Claim("条件", _action(m[1]), m.group())
 
 
 class _Part(NamedTuple):
@@ -284,16 +288,24 @@ def _parts(text):
         clause = re.sub(r"[ \t]+", " ", unicodedata.normalize("NFKC", raw).replace("−", "-"))
         claims = list(_facts(clause))
         condition = _WHEN_EN.search(clause)
+        chinese = None if condition else (_WHEN.search(clause) or _AT_TIME.search(clause))
         weak = optional or bool(_WEAK.search(clause))
         optional = False
         guard, consequence = consequence, ""
         required = bool(guard)
-        if condition:
-            marker = condition[1].lower()
-            prefix = marker if marker in ("only if", "unless") else "if"
-            guard = prefix + " " + _action(condition[2])
+        if condition or chinese:
+            if chinese:
+                condition = chinese
+                marker = condition.group()
+                prefix = ("unless" if marker.startswith("除非") else
+                          "only if" if marker.startswith(("只有", "仅当")) else "if")
+                guard = prefix + " " + _action(condition[1])
+            else:
+                marker = condition[1].lower()
+                prefix = marker if marker in ("only if", "unless") else "if"
+                guard = prefix + " " + _action(condition[2])
             claims.append(Claim("条件", guard, condition.group()))
-            clause = clause[:condition.start()].strip()
+            clause = (clause[:condition.start()] + clause[condition.end():]).strip()
             required = bool(clause)
             if not clause and boundary.group().strip().lower() in (",", "，", "then"):
                 consequence = guard
@@ -355,16 +367,39 @@ def _predicate(action, facts):
     return " ".join(action.strip(" :").split())
 
 
+_ZH_ACTIONS = re.compile(r"开启|打开|启用|激活|关闭|禁用|停用|上传|下载|存储|保留|删除|清除|清理|备份|通知|报警")
+_ZH_SYNONYMS = {"打开": "开启", "启用": "开启", "激活": "开启",
+                "停用": "关闭", "禁用": "关闭", "保留": "存储", "清除": "删除", "清理": "删除"}
+
+
+def _actions(words):
+    return {_ZH_SYNONYMS.get(word, word) for word in _ZH_ACTIONS.findall(words)}
+
+
 def _mandatory(claim, parts):
     # An imperative criterion (e.g. "支持单点登录") need not repeat the modal verb.
     # Numeric and product claims already have a separate exact check.
     facts = [x for x in _facts(claim.text) if x.kind in ("数值、单位或方向", "兼容项", "标准")]
     english = _english(claim.key)
     predicate = _predicate(claim.key, facts)
+    actions = _actions(claim.key)
     generic = {"", "be", "support", "supports", "support for", "be compatible with",
                "compatible with", "comply with", "complies with", "be compliant with"}
     for part in parts:
         if part.weak or part.forbidden or not part.action:
+            continue
+        # A shared product name, number, or long object must not outweigh a
+        # reversed verb, e.g. 开启 TLS 1.3 versus 关闭 TLS 1.3.
+        if actions:
+            if not actions <= _actions(part.action):
+                continue
+            # Keep the product/version and object with their verb. A second
+            # clause may mention the right version with the opposite action.
+            if not all(any(_matches(fact, other) for other in part.claims) for fact in facts):
+                continue
+            target = _predicate(part.action, [x for x in part.claims if x.kind != "强制项"])
+            if _shared(_ZH_ACTIONS.sub("", predicate), _ZH_ACTIONS.sub("", target)):
+                return True
             continue
         if (_shared(claim.key, part.action) or any(
                 c.kind == "强制项" and c.key == claim.key for c in part.claims)):
@@ -392,37 +427,84 @@ _REASONS_EN = {"可能被弱化": "may have been weakened", "可能被否定或�
 def _matches(claim, target):
     if target.kind != claim.kind or (claim.topic and target.topic and claim.topic != target.topic):
         return False
+    if claim.kind == "禁止项" and not _actions(claim.key) <= _actions(target.key):
+        return False
     return (claim.key == target.key or
             claim.kind in ("禁止项", "条件") and _shared(claim.key, target.key))
 
 
-def _opposed(part, claim, parts):
-    """An exact quote cannot rescue an incompatible second limit on the same metric."""
-    if not claim.topic or claim.key[0] not in "≥≤<>":
-        return False
-    def parse(c):
-        match = re.fullmatch(r"([<>≥≤])(-?[0-9.]+)(.*)", c.key)
-        return (match[1], Decimal(match[2]), match[3]) if match else None
+class _Limit(NamedTuple):
+    scope: tuple
+    operator: str
+    value: Decimal
 
-    bound = parse(claim)
-    if not bound:
-        return False
+
+def _limit(part, claim):
+    if claim.kind != "数值、单位或方向" or not claim.topic or part.weak or part.forbidden:
+        return None
+    match = re.fullmatch(r"([<>≥≤=])(-?[0-9.]+)(.*)", claim.key)
+    if not match:
+        return None
+    # Keep subject qualifiers. E.g. API latency and DB latency share a topic
+    # and unit but must never contribute bounds to the same interval.
     subject = _predicate(part.action, [claim])
-    for candidate in parts:
-        if candidate is part or part.guard != candidate.guard:
-            continue
-        for other in candidate.claims:
-            if other.kind != claim.kind or other.topic != claim.topic:
-                continue
-            other_bound = parse(other)
-            if (not other_bound or other_bound[2] != bound[2]
-                    or _predicate(candidate.action, [other]) != subject):
-                continue
-            low, high = (bound, other_bound) if bound[0] in "≥>" else (other_bound, bound)
-            if low[0] in "≥>" and high[0] in "≤<" and (
-                    low[1] > high[1] or low[1] == high[1] and (low[0] == ">" or high[0] == "<")):
-                return True
+    subject = re.sub(r"(?:应为|应|为|\s+is)$", "", subject)
+    scope = (part.guard, claim.topic, subject, match[3])
+    return _Limit(scope, match[1], Decimal(match[2]))
+
+
+def _incompatible(a, b):
+    if a.scope != b.scope:
+        return False
+    for low, high in ((a, b), (b, a)):
+        if low.operator in "≥>=" and high.operator in "≤<=" and (
+                low.value > high.value or
+                low.value == high.value and (low.operator == ">" or high.operator == "<")):
+            return True
     return False
+
+
+def _limits(parts):
+    for part in parts:
+        for claim in part.claims:
+            bound = _limit(part, claim)
+            if bound:
+                yield bound, part.raw
+
+
+def _opposed(part, claim, parts):
+    bound = _limit(part, claim)
+    return bool(bound and any(_incompatible(bound, other) for other, _ in _limits(parts)))
+
+
+def conflicting_limits(text, quotes, lang="zh"):
+    """Check cited metrics against their whole file, not unrelated constraints.
+
+    Require the cited bound to exist in the same scope in the full document.
+    A partial quote can omit a qualifier or condition that changes its scope.
+    """
+    cited = {}
+    for quote in quotes:
+        for bound, _ in _limits(_parts(quote)):
+            cited.setdefault(bound.scope, set()).add(bound)
+    if not cited:
+        return []
+    found, conflicts = {}, {}
+    for line in text.splitlines():
+        if not _TOPIC.search(line):
+            continue
+        for bound, raw in _limits(_parts(line)):
+            wanted = cited.get(bound.scope)
+            if not wanted:
+                continue
+            if bound in wanted:
+                found[bound] = raw
+            for reference in wanted:
+                if _incompatible(reference, bound):
+                    conflicts[reference] = raw
+    label = "Conflicting limits in the output" if lang == "en" else "交付全文存在冲突限制"
+    return [f"{label}: {found[bound][:160]} / {other[:160]}"
+            for bound, other in conflicts.items() if bound in found]
 
 
 def compare(source_text, target_text, lang="zh"):

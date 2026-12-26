@@ -1,4 +1,5 @@
-"""Project-local 3B decisions. No tool execution, transcript logging or model calls."""
+# Modified for Codex Compass 3D. Bind reviews to project changes and scope.
+"""Project-local direction decisions. No tool execution, transcript logging or model calls."""
 import json
 import i18n
 import re
@@ -8,6 +9,8 @@ from datetime import datetime, timezone
 import exploration
 import activity
 import outline
+import workspace3d
+from permissions import validate_permissions
 from routing import classify
 from traceability import checked_index, fingerprint, normalized
 from verify import (checked, digest, evaluate, frozen, item, nonempty, project_file,
@@ -70,6 +73,7 @@ def _plan(name, spec):
     path = checked(item(name) / "outline.json")
     plan = read_json(path) if path.exists() else outline.seed(spec)
     outline.validate(plan, spec)
+    validate_permissions(name, spec, plan)
     require(plan["goal"] == spec["goal"] and plan["constraints"] == spec.get("constraints", []),
             "初始目标和约束须与已登记任务书一致。")
     return plan
@@ -87,6 +91,8 @@ def initialize(name, spec, stamp, previous=None, reason=None):
     plan = _plan(name, spec)
     proposal = None
     origin = dict(plan=plan, previous=previous)
+    if "permissions" in spec:
+        origin["permissions"] = spec["permissions"]
     if previous:
         _check_text(reason)
         require(name.casefold() != previous.casefold(), "新版本需独立编号")
@@ -95,6 +101,7 @@ def initialize(name, spec, stamp, previous=None, reason=None):
         origin.update(previous_plan=old, previous_spec=old_spec)
         proposal = dict(type="revision", plan=plan, impact=impact, reason=reason,
                         base=fingerprint([old, old_spec]))
+    origin["workspace"] = workspace3d.begin(name, spec)
     strict = classify(spec["goal"], bound=True, task_metadata=True)["level"] == "engineering"
     s = dict(task=name, spec=stamp["spec"], origin=origin, version=1, plan=plan,
              proposal=proposal, branch=None, risks=[], log=[], recheck=None, review=None,
@@ -112,15 +119,23 @@ def _hashes(spec):
     return result
 
 
-def _current(s, outputs):
+def _current(s, outputs, scope_stamp=None):
     review = s["review"]
     if not review or review["verdict"] != "on_track" or review["files"] != outputs:
         return False
-    progress = read_json(checked(item(s["task"]) / "progress.json")).get("note", "")
-    return review.get("progress") == fingerprint(progress)
+    import mainline
+    progress = mainline.current_note(s["task"], s)
+    if review.get("progress") != fingerprint(progress):
+        return False
+    if "workspace" not in s["origin"]:
+        return True
+    if scope_stamp is None:
+        spec = read_json(item(s["task"]) / "spec.json")
+        scope_stamp = fingerprint([workspace3d.packet(s["task"], spec, s), mainline.packet(s["task"])])
+    return review.get("scope_stamp") == scope_stamp
 
 
-def _status(s, outputs):
+def _status(s, outputs, scope_stamp=None):
     b, p, review = s["branch"], s["proposal"], s["review"]
     holds = []
     if s["abandoned"]:
@@ -135,13 +150,14 @@ def _status(s, outputs):
     if s["recheck"]:
         holds.append("变更后须重验 " + "、".join(s["recheck"]["ids"][:10]) + "，执行 recheck。")
     holds.extend(s["risks"][:3])
-    if s["needs_review"] and not _current(s, outputs):
+    current = _current(s, outputs, scope_stamp)
+    if s["needs_review"] and not current:
         if review:
             holds.append("交付物或进度已变，复核过期。" if review["verdict"] == "on_track" else
                          "独立评估 " + review["verdict"] + "。" + review["next"][:160])
         holds.append("请派独立 Agent 读取 direction packet 并用 direction judge 核对。")
     return dict(version=s["version"], holds=holds, clear=not holds,
-                approved=_current(s, outputs), risks=s["risks"], branch=b and
+                approved=current, risks=s["risks"], branch=b and
                 {k:b[k] for k in ("module", "spent", "budget", "depth", "max_depth", "status", "advice")})
 
 
@@ -179,7 +195,10 @@ def apply_gate(name, report, event):
     s, token = _load(name, report["baseline"]["spec"])
     _milestone(name, s, report, event, token)
     outputs = {r["file"]:r.get("sha256") for r in report["results"] if "file" in r}
-    status = _status(s, outputs)
+    import mainline
+    spec = read_json(item(name) / "spec.json")
+    changes = workspace3d.apply_gate(name, report, spec, s)
+    status = _status(s, outputs, fingerprint([changes, mainline.packet(name)]))
     audit = checked(item(name) / "final_audit.json")
     if audit.exists():
         reviewer = normalized(read_json(audit).get("reviewer") or "")
@@ -255,12 +274,14 @@ def _target(s, module, route):
 
 
 def _packet(name, s, spec, hashes, target=None):
+    import mainline
     # Never hand a reviewer another judge's verdict. Use the original text and observable work.
     actions = [x for x in s["log"] if x["kind"] != "judgment"]
     body = dict(task=name, original=checked_index(name)["units"], origin=s["origin"], version=s["version"],
                 plan=s["plan"], requirements=spec["requirements"], proposed=s["proposal"],
                 branch=s["branch"], recent=actions[-16:], files=hashes, risks=s["risks"],
-                progress=read_json(item(name) / "progress.json").get("note", ""))
+                mainline=mainline.packet(name), workspace=workspace3d.packet(name, spec, s),
+                progress=mainline.current_note(name, s))
     if s["risks"]:
         body["risk_scopes"] = scoped_risks(s)
     if target:
@@ -289,7 +310,8 @@ def _judge(name, s, spec, hashes, target=None):
     verdict = reply["verdict"]
     require(verdict in ("on_track", "drifting", "stuck", "conflict", "unclear"), "无效方向判断。")
     review = dict({k:reply[k] for k in keys}, fingerprint=reply["fingerprint"], files=hashes,
-                  progress=fingerprint(packet["progress"]))
+                  progress=fingerprint(packet["progress"]),
+                  scope_stamp=fingerprint([packet["workspace"], packet["mainline"]]))
     s["needs_review"] = True
     _event(s, "judgment", review=review, target=target)
     if target:
@@ -376,11 +398,8 @@ def observe(name, event, readonly=False):
     text = _input(event) if kind == "PostToolUse" else event.get("prompt", "")
     if kind == "PostToolUse":
         action = activity.features(event)
-        if action["kind"] == "internal":
+        if action["kind"] in ("internal", "inspect"):
             return False
-        # A literal in output, a file read or a help example is not an action.
-        if action["kind"] == "inspect":
-            text = ""
     s, token = _read(name)
     b = s["branch"]
     if s["abandoned"]:
@@ -427,6 +446,7 @@ def _accept(s, spec, hashes, confirmation):
     require(p and not s["abandoned"], "没有待处理提案")
     plan = p["plan"]
     outline.validate(plan, spec)
+    validate_permissions(s["task"], spec, plan)
     require(plan["goal"] == spec["goal"] and plan["constraints"] == spec.get("constraints", []),
             "改变原始目标或约束需新建版本任务，禁止以大纲覆盖基线。")
     if p["type"] == "revision":
@@ -512,7 +532,11 @@ def command(name, args):
             require(s["recheck"], "没有待复验的变更")
             _check_text(args.evidence)
             ids = s["recheck"]["ids"]
-            passed = {r["id"] for r in evaluate(name)["results"] if r["status"] == "pass"}
+            verified = evaluate(name)
+            workspace3d.apply_gate(name, verified, spec, s)
+            pending = {t["requirement"] for t in verified.get("workspace", {}).get("tests", [])
+                       if t["status"] != "pass"}
+            passed = {r["id"] for r in verified["results"] if r["status"] == "pass"} - pending
             require(set(ids) <= passed, "先复验受影响需求 " + "、".join(sorted(set(ids)-passed)))
             _event(s, "rechecked", evidence=args.evidence, ids=ids, outputs=files)
             s.update(recheck=None, review=None, needs_review=True)

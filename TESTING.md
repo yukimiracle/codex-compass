@@ -1,4 +1,4 @@
-# 如何验证 3C.2
+# 如何验证 3D
 
 [中文首页](README.zh-CN.md) · [English testing guide](docs/testing.md)
 
@@ -9,12 +9,25 @@
 以下命令使用 PowerShell。测试在临时目录创建样例项目和任务，使用固定的审查答卷或模拟调用。无需登录 Codex。
 
 ```powershell
+python -B -X utf8 codex-flow/demo3d.py
 python -B -X utf8 codex-flow/demo.py
 python -B -X utf8 codex-flow/bilingual_demo.py
 python -B -X utf8 -m unittest discover -s codex-flow -p "test_*.py" -v
 ```
 
-演示会故意漏掉要求、修改数值约束、改变交付物，再检查修正后的结果。个别用例的 `blocked` 为真是预期行为。最后应看到 `"all_expected": true`。完整套件运行需要几分钟。3C.2 共 167 项单元与集成测试。请使用默认的 `CODEX_FLOW_LANG=auto` 运行测试套件。
+演示会故意漏掉要求、修改数值约束、改变交付物，再检查修正后的结果。个别用例的 `blocked` 为真是预期行为。最后应看到 `"all_expected": true`。完整套件运行需要几分钟。3D 共 198 项单元与集成测试。请使用默认的 `CODEX_FLOW_LANG=auto` 运行测试套件。
+
+### 3D 新旧版对照
+
+从可信的独立 3C.2 源码目录（提交 `ccf874c`）运行同一套场景。比较脚本会在本地导入该目录的 Python 代码。请将路径换成你的旧版项目根。
+
+```powershell
+python -B -X utf8 codex-flow/demo3d.py --compare "D:\codex-compass-3C.2"
+```
+
+13 组回放共 50 个判定点。3C.2 命中预期 26 项，3D 命中 50 项，24 项改善，0 项回退。用 `--case redirect` 单独检查压缩恢复。其余场景覆盖只读、原文授权、正式复核、追加要求、清单归属、误报和选择性摘录。包含独立操作应继续放行的对照项，不能把全部拒绝当作通过。
+
+回放使用临时项目、固定审查答卷和模拟工具事件，不执行训练、部署等示例命令。另有 `test_workspace3d.py` 运行真实的小型 Python 测试，检查失败、修复、输入变化后凭据过期和重测。样例专门针对已知问题，不代表真实项目的总体偏航率。客户端事件投递仍需用第 3 步确认。
 
 ### 中英文对照
 

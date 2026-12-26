@@ -1,10 +1,16 @@
-# Codex Compass
+# Codex Compass 3D
 
 **English** · [简体中文](README.zh-CN.md)
 
 **Catch missing requirements and costly detours in long-running Codex tasks.** Compass keeps the original brief in your project, checks deliverables against it, and can stop an off-track command before it runs.
 
 [Try the demo](#try-the-demo) · [Install](#install) · [Run a task](#run-a-task) · [Command guide](docs/usage.md) · [Apache 2.0](LICENSE)
+
+## Resume a long-running task
+
+Use `mainline` to recover the current phase, abandoned approach and next step. Check `change list` for new requirements and `workspace` for unmapped edits or tests that need rerunning. High-cost actions also depend on authorization in the original brief and the outcome of formal direction reviews.
+
+[3D commands and upgrade notes](docs/usage.md) · [Compare releases](docs/testing.md) · [Offline replay](codex-flow/demo3d.py)
 
 ## What can go wrong?
 
@@ -119,7 +125,7 @@ Hooks see only matching tool calls. Wrapper scripts can hide intent, and a filen
 
 - [English command guide](docs/usage.md) · [中文操作手册](codex-flow/README.md)
 - [Tests and five live-session comparisons](docs/testing.md) · [Report a reproducible issue](https://github.com/yukimiracle/codex-compass/issues) using a minimal example without private logs
-- [Version 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [License included with installations](codex-flow/LICENSE)
+- [Previous version 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [License included with installations](codex-flow/LICENSE)
 
 When redistributing Compass, include the license, retain applicable notices and mark modified files as required by [Section 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution).
 

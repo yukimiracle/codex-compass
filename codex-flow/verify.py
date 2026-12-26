@@ -1,5 +1,7 @@
-"""Deterministic checks. Task data never supplies code, commands or external URLs."""
+# Modified for Codex Compass 3D. Specs describe expected tests and never execute them.
+"""Deterministic checks and task baseline validation."""
 import hashlib
+import ntpath
 import json
 from i18n import tr
 import os
@@ -21,9 +23,15 @@ def require(ok, why):
         raise ValueError(why)
 
 
+def reserved(name):
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return PureWindowsPath(name).is_reserved()
+
+
 def identifier(name):
     require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][\w-]{0,63}", name)
-            and not PureWindowsPath(name).is_reserved(), "编号需为字母或数字开头、最多64位的安全名称")
+            and not reserved(name), "编号需为字母或数字开头、最多64位的安全名称")
     return name
 
 
@@ -42,7 +50,7 @@ def item(name):
 def project_file(name):
     require(isinstance(name, str) and name.strip() and "\\" not in name
             and not PureWindowsPath(name).drive and ":" not in name and "\0" not in name
-            and all(p and p == p.rstrip(" .") and not PureWindowsPath(p).is_reserved()
+            and all(p and p == p.rstrip(" .") and not reserved(p)
                     for p in name.split("/")), "文件须为用 / 分隔的项目相对路径")
     require(name.split("/")[0].lower() not in (".git", ".codex", "codex-flow", "work-items"),
             "请将交付物与验收记录分开存放")
@@ -118,7 +126,8 @@ def nonempty(value):
 def specification(name):
     path = item(name) / "spec.json"
     spec = read_json(path)
-    require(set(spec) <= {"goal", "constraints", "sources", "requirements", "coverage", "parse_review"}, "规格字段错误，请对照 example.json")
+    require(set(spec) <= {"goal", "constraints", "sources", "requirements", "coverage", "parse_review",
+                          "work_roots", "tests", "permissions"}, "规格字段错误，请对照 example.json")
     require(nonempty(spec.get("goal")), "缺少目标 goal")
     for key in ("constraints", "sources"):
         values = spec.get(key, [])
@@ -140,6 +149,8 @@ def specification(name):
             terms = row.get("terms")
             require(isinstance(terms, list) and terms and all(map(nonempty, terms)), rid + " 检查词为空")
         require(set(row) == allowed, "需求字段错误：" + rid)
+    import workspace3d
+    workspace3d.validate(spec)
     from traceability import source_path
     sources = {p: digest(blob(source_path(name, p))) for p in spec.get("sources", [])}
     require(len(sources) == len(spec.get("sources", [])), "原始资料清单重复")

@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Upgrade unmodified 3C.2 payloads.
 """Install a project-local Codex Flow copy. Never grant trust or run hooks."""
 import argparse
 import hashlib
@@ -25,6 +26,10 @@ FILES = ("LICENSE", "i18n.py", "bilingual_demo.py", "test_i18n.py", "GUIDE-3C.2.
          "activity.py", "sentinel.py", "review_worker.py", "test_activity.py",
          "test_sentinel.py", "test_worker.py", "GUIDE-3C.md",
          "scope.py", "test_scope.py", "test_isolation.py", "GUIDE-3C.1.md")
+V3D_FILES = ("workspace3d.py", "permissions.py", "mainline.py", "test_evidence3d.py",
+             "test_mainline3d.py", "test_workspace3d.py", "test_runtime3d.py", "demo3d.py",
+             "GUIDE-3D.md")
+FILES += V3D_FILES
 TOOL_EVENTS = ("PostToolUse", "PreToolUse")
 EVENTS = ("SessionStart", "UserPromptSubmit", "Stop") + TOOL_EVENTS
 POST_MATCHER = "^(Bash|Write|Edit|apply_patch)$"
@@ -156,9 +161,58 @@ V3C11 = {**V3C, **{
 }}
 
 
+V3C2 = {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "i18n.py": "b6acd532a0c7ddae7334e9f239d9978b2aea9fbf61392a3f92acf1714c1e6d99",
+    "bilingual_demo.py": "6a324c67ef61774e63e8a24bb25c2d3fb627da790a496c30093e08d12e3e6c2e",
+    "test_i18n.py": "f9e5f6eb57acfc36bea70ca5810912f66f90fa4d48c73fe66a57222a69ed5bc2",
+    "GUIDE-3C.2.md": "632ba74382fd4174a76d181d5b7466f72433281a58dc12ecc22846d216a75d9b",
+    "install.py": "df5b065740f9eeada8ea10904184837031f50812626940db1d63420e424fdd16",
+    "flow.py": "ed0eb56ae120dafe0874a94ae6f2b4e5872f5626f5d7e16981ebdbe15cbc9dea",
+    "verify.py": "d4813ed19f6f5cbbc28b8e0f99ef42fb27b3c8e8802b16e5b23a0320198beb2e",
+    "AGENTS.fragment.md": "d364ce6966dab6356a805e248aa0ccbe76a4022560d8f7070f109c3bdd553f58",
+    "README.md": "523e8a9d15ba5bf8c5ed0f9fb5c87e2f18e9f597b6f1fa353a7f91bbd398dd73",
+    "example.json": "b841dcfd0ad07dae0ca6c0a53c73d84a61039a1580f0954589376aa6a58f98d4",
+    "test_flow.py": "97690e7c3f93c92e546954fc07e226e3ece1b9be5377330e9acb93b1edea7869",
+    ".gitignore": "d8974a1bd0952e55874013d796a654bfe6278147b832cc19879b3c5338ea85a3",
+    "source_parser.py": "b7c3bc6bc520aeda739aeb2433e5f799bd5815ba561a0aa6cc16efe349425d7e",
+    "constraint_check.py": "0652896aad69d238d55be726b98d63a6259af5d03a4d863f1e3f9ec321f0c917",
+    "traceability.py": "ab7333ed93cee136facb84291e11a7b90014264c0faa15d101ef058a06f6b452",
+    "test_sources.py": "191be928e3d92cc7ec0aea6ba37569b74c9fee1adb591ec6b82d32ca67281d61",
+    "test_constraints.py": "4b8d0aec05674e4f5605b0cf5da05c926b6e0e958e99aa5c85ac3dd6ebebbd28",
+    "test_trace.py": "9566d3a9afd027fc8a4c44952d2e65e4046f47bce74ca1947a3b0383b10e1b89",
+    "test_upgrade.py": "fff5eb00b75977b73d032f75c68bd1919a5fbd9c4c47135ad808135474e745ce",
+    "GUIDE-2.5.md": "1933a8ad6198f48a79858f536b9f125cb4b53eca3eeffab8b56087b13d4e57cf",
+    "demo.py": "d8b8f9854db65f0655694792ec9119c9383ea9c4993336c2af80013a0c08768a",
+    "routing.py": "4d0d963a51a48585e555e29c674c1b082c725303504c7b83fa8ed6b9cf76e46c",
+    "lessons.py": "69dfbe4d16cadab2a7629a6f11e3387ec07c9089840d71f4d17168e519b6ee70",
+    "supervisor.py": "8ba6f513d3350686496d7f1a9b9f095022b283b29dafde9e88531bfc489a7600",
+    "test_stage3.py": "727975c948b6270f9750407b4931de6b44d6f93adf6be7e15bdb72fba3c98dd8",
+    "GUIDE-3A.md": "92f5ab12cb9ef595ead10cea44f05de19ee0f35071358f1815beec2bf32b78e7",
+    "outline.py": "b9feb6632fc2118f9e85523b369c767770289fedb235b6840817663ceac0ad20",
+    "exploration.py": "538d8619c58ddcb836d5918e3586e4ea041e554b0d2885c7a03642040d49da2f",
+    "direction.py": "fe42a10cd9a23463c79abbe47b286aead6ae34009e82b20d8b36732abff7dabc",
+    "test_outline.py": "3ac818fc826b7e6f96e6cd3c6f8ffa7e6eecf5ea3b251272736ffdb1276c7d5a",
+    "test_exploration.py": "42ca7a8e73dbcf3a6ce7b416cd2501e5578a743410c36f8146c1370d005503e6",
+    "test_direction.py": "1b6d35d37f8f64596c4ba0e9c1b39f9ff1f4b88b50ae36b2a2198e0035622cd9",
+    "GUIDE-3B.md": "a0af2e139f0cb6107d7946d50dfeb487e5ba242b0917fc3516f6cd98f231efd1",
+    "activity.py": "b00f74c3fcdc81ff3f76f56c867ee0c340051fd5f800f40d6e888d08b9736457",
+    "sentinel.py": "5e180fbfcca65dcd6add22f5cbc57fb000f385d78eee45d52313f7243c186129",
+    "review_worker.py": "66be34017b1af688d0c13ce0f14c43d31941f6650c1f40c711867c9d44bcd928",
+    "test_activity.py": "955a02522e6b4e77d61809de308f9ffb5b1b64988c9159fdf3f7c6926484077e",
+    "test_sentinel.py": "c6f4026e721ef2915ab1ed2373d4ef5eb5ed15ee019b517c7352edff99ddb190",
+    "test_worker.py": "02c9540ad7a4f0a427330f9971ae863ada558ae4ebbaf52c897d02f313b3c78e",
+    "GUIDE-3C.md": "2106c40513c42b1b7ecf1a2cc7379ea99cd42ebb8313b096b94f78ac9015d423",
+    "scope.py": "ced39fa4de5bf4a460fd2cd5e3bdd03e3af082a9f594f3e6a800aff4f19eddcc",
+    "test_scope.py": "58a4561f7458f6034510509e3520ca73307dffcac9179e6d517dad2cceb82802",
+    "test_isolation.py": "33edad8263a1f43eb91c0837d0cc9f89b4f2a2d4229699e80f6cbdf16e0ee689",
+    "GUIDE-3C.1.md": "4485ddb73d6cb18a2b07862bce0a3f39d5de1e49894bc4c307d6d8feefa8f592"
+}
+
+
 def _is_release_file(name, data):
     checksum = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C, V3C1, V3C11))
+    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C, V3C1, V3C11, V3C2))
 
 
 def hook_command(root):

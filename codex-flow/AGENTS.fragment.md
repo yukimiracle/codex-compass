@@ -1,3 +1,8 @@
+## 3D · Resume the main task / 恢复主线
+
+- After a handoff, compaction or course correction, check `mainline`, `change list` and `workspace` for the attached task. Follow the latest user instructions. Keep abandoned work stopped. Resolve changes from real evidence, map edits and rerun required tests after modifying their inputs. Never invent authorizations or run a command solely because the spec names it.
+- 恢复或转向时先核对当前用户要求、主线、待办变更、文件归属与未过测试。用 `mainline focus` 记录下一步。新验收要求保留原话并建立新版本。发现跨路线消耗时先核实进展，不得自批撤回、放宽权限或重启已停止的路线。详见 `codex-flow/GUIDE-3D.md`。
+
 ## 3C.2 · Bilingual checks / 中英文核对
 
 - Follow the user's language. Keep source quotes, numbers, conditions and evidence verbatim. Before starting strict or engineering work, index the original brief, get two independent extractions and resolve discrepancies. Check scope with `watch` and `direction status`. Pause affected work on drift, keep unrelated authorized work moving, and request independent direction and final reviews before submission. Never treat an advisory as approval.

@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D. Preserve turn intent across binding and recovery.
 """Project-scoped CLI and synchronous local Codex hooks. Python 3.8+."""
 import argparse
 import json
@@ -17,6 +18,8 @@ import direction
 import sentinel
 import activity
 import outline
+import mainline
+import workspace3d
 import i18n
 from i18n import tr
 from routing import classify
@@ -63,6 +66,7 @@ def inspect(name, save=True, event=None, route=None, readonly=False):
             report["results"].extend(additions)
             report["passed"] = report["passed"] and all(r["status"]=="pass" for r in additions)
             direction.apply_gate(name, report, None if readonly else event)
+        mainline.apply_gate(name, report)
     except Exception as exc:
         report = dict(task=name, passed=False, error=str(exc)[:300], results=[])
     report["checked_at"] = now()
@@ -116,7 +120,16 @@ def coverage(name, save=True):
     if (item(name) / "baseline.json").exists():
         frozen(name)
         save = False  # Don't overwrite a delivery matrix with an earlier phase.
-    return preflight(name, spec, stamp, save)[0]
+    data = preflight(name, spec, stamp, save)[0]
+    if data["passed"] and "permissions" in spec and not (item(name) / "baseline.json").exists():
+        try:
+            direction._plan(name, spec)
+        except (KeyError, ValueError, TypeError) as exc:
+            data["errors"].append(dict(unit="", code="invalid_permission_plan", detail=str(exc)))
+            data["passed"] = False
+            if save:
+                write_json(item(name) / "discrepancies.json", data)
+    return data
 
 
 def summary(report):
@@ -196,11 +209,14 @@ def reminder(key, state, report):
                    " Require an independent audit against originals and actual outputs. Check traceability.json.")
     folder = item(name)
     spec = read_json(folder / "spec.json")
-    note = read_json(folder / "progress.json").get("note", "")
-    data = {"目标": spec["goal"][:220], "约束": [x[:120] for x in spec.get("constraints", [])[:6]],
-            "进度": str(note)[:320]}
+    data = {"目标": spec["goal"][:220], "约束": [x[:120] for x in spec.get("constraints", [])[:6]]}
     if i18n.en():
-        data = dict(zip(("goal", "constraints", "progress"), data.values()))
+        data = dict(zip(("goal", "constraints"), data.values()))
+    data.update(mainline.context(name, report))
+    if report.get("workspace"):
+        counts = {k:v for k,v in report["workspace"].items() if k != "tests" and v}
+        if counts:
+            data["workspace"] = counts
     if report.get("direction"):
         base += " " + direction.notice(report) + tr(" 重大调整或深入探索前先做影响分析或 direction begin。",
                 " Assess impact or use direction begin before major changes or deeper exploration.")
@@ -220,6 +236,15 @@ def on_stop(state, event, report):
         return {}
     if "error" in report:
         return {"systemMessage": summary(report)}
+    changed_scope = [row["reason"] for row in report["results"]
+                     if row["id"] in ("@CHANGE", "@SUPERSEDED", "@PREVIOUS_CHANGE", "@WORKSPACE")]
+    if changed_scope:
+        msg = " ".join(changed_scope) + tr(" 当前交付待核对。用 change 和 workspace 查看记录。",
+                                           " Delivery pending. Inspect change and workspace.")
+        if state.get("submit") and not state.get("retried") and not event.get("stop_hook_active"):
+            state["retried"] = True
+            return {"decision":"block", "reason":msg}
+        return {"systemMessage": msg}
     if report.get("direction", {}).get("holds"):
         message = direction.notice(report)
         if (not state.get("retried") and not event.get("stop_hook_active") and
@@ -279,6 +304,10 @@ def handle(event):
     if what == "UserPromptSubmit":
         # Never persist the prompt, command arguments, tool output or conversation.
         route = classify(event.get("prompt", "继续"), bool(name))
+        intent = mainline.observe(name, event.get("prompt", ""),
+                                  route["readonly"] or event.get("permission_mode") == "plan")
+        state["turn"] = intent
+        route["readonly"] = intent["readonly"]
         if name:
             bound = task_route(name)
             topics = set(route["topics"] + bound["topics"]) - {"general"}
@@ -290,14 +319,32 @@ def handle(event):
             state["hint"] = hint
         state.update(route=route, paused=False)
     route = state.get("route") or (task_route(name) if name else None)
-    readonly = (route or {}).get("readonly") or event.get("permission_mode") == "plan"
+    intent = state.get("turn", {})
+    readonly = intent.get("readonly") or (route or {}).get("readonly") or event.get("permission_mode") == "plan"
     hint = state.get("hint","general")
     paused = state.get("paused",False)
     if what == "PreToolUse":
         write_json(LOCAL / "pre" / (key + ".json"), {"PreToolUse": now()})
-        if readonly or paused:
-            return deny(tr("只读或暂停期间不能执行高成本操作。", "High-cost operations are blocked during read-only or paused work.")) if activity.features(event)["high"] else {}
+        restricted = set(intent.get("restrictions", []))
+        f = sentinel.classified(name, event)
+        if readonly or paused or restricted:
+            if (readonly or paused) and (f["high"] or f["kind"] == "edit"):
+                return deny(tr("只读或暂停期间不能编辑或执行高成本操作。",
+                               "Edits and high-cost operations are blocked during read-only or paused work."))
+            if f["family"] in restricted or (f["high"] and f["family"] == "mixed" and restricted) or (
+                    "train" in restricted and f["family"] == "dataset"):
+                return deny(tr("本轮指令禁止该操作。", "This operation is restricted for this turn."))
+            if readonly or paused:
+                return {}
+        if name and f["high"]:
+            try:
+                if mainline.packet(name)["superseded_by"]:
+                    return deny(tr("任务已被替代，请核对后继任务。", "Task superseded. Check the successor."))
+            except (ValueError, OSError, KeyError):
+                return deny(tr("无法核对当前主线。", "Cannot verify current scope."))
         message, blocked = sentinel.observe(name,key,event,hint=hint)
+        if not blocked:
+            workspace3d.observe_test(name, key, event)
         return deny(message) if blocked else {}
     noticed = name and direction.observe(name, event, readonly)
     extra = ""
@@ -308,7 +355,8 @@ def handle(event):
         # An independent heartbeat cannot overwrite a concurrent session/CLI update.
         write_json(LOCAL / "events" / (key + ".json"), {"PostToolUse": now()})
         report = None
-        if name and (noticed or supervisor.changed(name)):
+        tested = name and not readonly and not paused and workspace3d.observe_test(name, key, event)
+        if name and (noticed or tested or supervisor.changed(name)):
             report = inspect(name, save=True, event=what, route=route, readonly=readonly)
         if not readonly and not paused:
             extra, _ = sentinel.observe(name,key,event,report,hint,trigger=bool(noticed and
@@ -317,6 +365,11 @@ def handle(event):
                 not report or report.get("direction",{}).get("risks") != direction._read(name)[0]["risks"]):
             report = inspect(name, save=True, event=what, route=route)
         alerts = report["supervision"]["alerts"] if report else []
+        if (report or {}).get("workspace", {}).get("unassigned"):
+            alerts.append(tr("发现未关联改动，请用 workspace 查看并核对。", "Review unmapped changes with workspace."))
+        if tested and (report or {}).get("workspace", {}).get("optional_failures"):
+            alerts.append(tr("存在未登记的失败测试。核对范围，必要时列为必过项。",
+                             "An unregistered test failed. Review relevance before delivery."))
         if extra:
             alerts = alerts + [extra]
         if report and report.get("direction", {}).get("holds"):
@@ -337,6 +390,10 @@ def handle(event):
             output = on_stop(state, event, report)
         if current and output.get("decision") == "block" and current["level"] in ("review","conflict","decision"):
             output["reason"] += " " + sentinel.message(current)
+        if not readonly and (report or {}).get("workspace", {}).get("optional_failures"):
+            warning = tr("仍有未登记的测试失败，登记项通过不代表这些测试通过。",
+                         "Unregistered test failures remain outside the formal checks.")
+            output["systemMessage"] = (output.get("systemMessage", "") + " " + warning).strip()
         if (current and current["level"] in ("review","conflict","decision")
                 and not state.get("retried") and not event.get("stop_hook_active")
                 and not (report or {}).get("direction")):
@@ -370,6 +427,7 @@ def doctor():
     guide = checked(ROOT / "AGENTS.md").read_text(encoding="utf-8-sig")
     fragment = (ROOT / "codex-flow" / "AGENTS.fragment.md").read_text(encoding="utf-8-sig").strip()
     ok = fragment in guide and not (ROOT / "AGENTS.override.md").exists()
+    print("Codex Compass 3D")
     print("AGENTS.md", "OK" if ok else tr("检查内容或 override 覆盖", "Check guidance or override"))
     for event in EVENTS:
         found = [h for group in config.get(event, []) if matches_event(event, group)
@@ -412,6 +470,8 @@ def cli():
     sub.add_parser("classify").add_argument("text")
     lessons.add_cli(sub)
     direction.add_cli(sub)
+    mainline.add_cli(sub)
+    workspace3d.add_cli(sub)
     start = sub.add_parser("start")
     start.add_argument("task")
     start.add_argument("--previous")
@@ -467,14 +527,22 @@ def cli():
     if action == "watch":
         print(json.dumps(sentinel.get(name,key),ensure_ascii=False,indent=2))
         return 0
+    if action in ("mainline", "change", "workspace"):
+        handler = workspace3d if action == "workspace" else mainline
+        result = handler.command(name, args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if action == "direction":
         result = direction.command(name, args)
         if args.operation == "judge":
             sentinel.resolve(name)
+        if args.operation not in ("packet", "history", "status"):
+            mainline.refresh(name)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if action == "pause":
-        state = {"events": state.get("events", {}), "lang":i18n.language, "paused":True}
+        state = {"events": state.get("events", {}), "lang":i18n.language, "paused":True,
+                 "turn": state.get("turn", {})}
         write_json(session_file(key), state)
         print(tr("已解除当前会话关联，任务记录保留", "Session detached. Task records retained."))
         return 0
@@ -489,6 +557,7 @@ def cli():
     if action in ("index", "start", "attach"):
         import traceability
         require(not name or name == args.task, tr("当前已关联 ", "Already linked to ") + str(name) + tr("，切换前先 pause", ". Use pause before switching tasks."))
+        same_binding = name == args.task and action == "attach"
         name = args.task
         folder = item(name)
         if action == "index":
@@ -510,9 +579,17 @@ def cli():
         else:
             traceability.checked_index(name)
         route = task_route(name)
+        if not same_binding and action == "attach" and state.get("turn", {}).get("changes"):
+            state["turn"] = mainline.bind(name, state["turn"])
+        if action in ("index", "start"):
+            state.get("turn", {}).pop("changes", None)
+        if state.get("turn", {}).get("readonly"):
+            route["readonly"] = True
         report = inspect(name, event=action, route=route)
         sentinel.progress(name, report)
-        state.update(task=name, lang=i18n.language, route=route, paused=False, before=snapshot(report), submit=False, retried=False)
+        state.update(task=name, lang=i18n.language, route=route, paused=False)
+        if not same_binding:
+            state.update(before=snapshot(report), submit=False, retried=False)
         write_json(session_file(key), state)
         print(tr("已关联", "Linked"), key, name, summary(report))
         return 0
@@ -522,7 +599,8 @@ def cli():
         require(nonempty(args.text), "进度不能为空")
         note = {"hook_event_name":"note", "prompt":args.text}
         noticed = direction.observe(name, note)
-        write_json(folder / "progress.json", {"note": args.text, "time": now()})
+        sequence = len(direction._read(name)[0]["log"]) if direction._path(name).exists() else 0
+        write_json(folder / "progress.json", {"note": args.text, "time": now(), "direction_n": sequence})
     elif action == "review":
         require(nonempty(args.evidence), "需要复核依据")
         spec, stamp = frozen(name)
@@ -570,7 +648,7 @@ if __name__ == "__main__":
         except Exception as error:
             result = {"systemMessage": tr("项目检查执行异常，不能据此宣布验收通过：", "Project check failed. Acceptance unverified: ") + str(error)[:240]}
             if isinstance(incoming,dict) and incoming.get("hook_event_name")=="PreToolUse" and activity.features(incoming)["high"]:
-                result = deny(tr("3C 无法核对高成本操作，先检查监督记录。", "Cannot verify high-cost operation. Check the supervision log."))
+                result = deny(tr("3D 无法核对高成本操作，先检查监督记录。", "Cannot verify high-cost operation. Check the supervision log."))
         print(json.dumps(result, ensure_ascii=True))
     else:
         try:

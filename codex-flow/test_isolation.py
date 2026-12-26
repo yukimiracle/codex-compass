@@ -1,3 +1,4 @@
+# Modified for Codex Compass 3D: cover scoped authorization and supervision behavior.
 """Exercise 3C.1 through installed local hooks. Commands are event data only."""
 import hashlib
 import json
@@ -15,13 +16,15 @@ class IsolationTests(unittest.TestCase):
     def start(self, routes=False, constraints=(), cost_budget=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.p = p = Probe(Path(temp.name).resolve())
+        original = ["图像工作流", "批量生成手部样本。", "批量生成服装样本。", "批量生成合成样本。"]
+        self.p = p = Probe(Path(temp.name).resolve(), original=original)
         self.sid = "probe"
         p.spec.update(goal="交付图像工作流，批量生成图像并评测", constraints=list(constraints))
         modules = {}
         # The dependent's directory deliberately differs from its module ID.
         folders = (("Hands", "hands"), ("Cloth", "cloth"), ("Compose", "outputs"))
         for req, (name, folder) in zip(p.spec["requirements"], folders):
+            req["terms"] = [req["criterion"]]
             req["file"] = folder + "/result.txt"
             (p.root / req["file"]).parent.mkdir()
             modules[name] = dict(title=name, requirements=[req["id"]],
