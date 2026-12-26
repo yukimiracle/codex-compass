@@ -10,10 +10,26 @@ From the repository root, run the following in PowerShell with Python 3.8 or lat
 
 ```powershell
 python -B -X utf8 codex-flow/demo.py
+python -B -X utf8 codex-flow/bilingual_demo.py
 python -B -X utf8 -m unittest discover -s codex-flow -p "test_*.py" -v
 ```
 
-The demo uses fixed reviewer responses and a temporary project. It deliberately omits a requirement and changes numeric constraints. A case marked `blocked` can be a successful test. Check for `"all_expected": true` at the end. The full 3C.1.1 suite has **138 tests** and can take several minutes. Neither command requires a Codex login.
+The demo uses fixed reviewer responses and a temporary project. It deliberately omits a requirement and changes numeric constraints. A case marked `blocked` can be a successful test. Check for `"all_expected": true` at the end. The full 3C.2 suite has **167 tests** and can take several minutes. These checks run offline. Use the default `CODEX_FLOW_LANG=auto` for the test suite.
+
+### English and Chinese comparison
+
+The [paired demo](../codex-flow/bilingual_demo.py) checks 28 decisions in each language. It counts 8 constraint comparisons, 3 routing decisions, 3 preflight checks, 6 delivery checks and 8 supervision checks. Each decision is compared with its own expected outcome before comparing the languages.
+
+| Same fixtures | Chinese as expected | English as expected | Different decisions |
+| --- | ---: | ---: | ---: |
+| 3C.1.1 | 28/28 | 14/28 | 14 |
+| 3C.2 | 28/28 | 28/28 | 0 |
+
+To reproduce the baseline, copy only `bilingual_demo.py` into `codex-flow/` in a separate checkout of [3C.1.1](https://github.com/yukimiracle/codex-compass/tree/3C.1.1). Run it there. A nonzero exit is expected on the older version. Inspect `results` for the expected and observed decision in each case.
+
+The trial deliberately supplies overoptimistic audit answers and checks what still fails after all keyword checks pass. It sends events directly to the hook handlers and starts harmless scripts only if allowed. It does not verify client trust, GPU execution or general language accuracy. The examples target known regressions.
+
+A separate run used two independent extractors and separate reviewers for each language. Both reviews caught a reversed upper bound, years changed to days and a dropped prohibition. Both accepted the corrected report using 5000 ms for 5 seconds. This model-assisted run is separate from the reproducible offline counts.
 
 To focus on routing and isolation, run these subsets.
 

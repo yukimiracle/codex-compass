@@ -2,9 +2,9 @@
 from collections import defaultdict
 from decimal import Decimal
 import re
-import unicodedata
 
 from constraint_check import _claims, _without_bounds
+from routing import english_request, normalized
 from verify import identifier, nonempty, require
 
 
@@ -163,42 +163,62 @@ def impact(old, new, spec, new_spec=None):
 # These are review signals. Match a named action with its local polarity, without
 # carrying a question or a negation into the next independent instruction.
 _QUESTION = re.compile(
-    r"^(?:请你?|先|只|仅|帮我|please )*(?:解释|讨论|说明|分析|评估|比较|查看|询问|请问|只读|"
-    r"why\b|how\b|what\b|can we\b|should we\b|explain\b|discuss\b|review\b|evaluate\b)|"
+    r"^(?:请你?|先|只|仅|帮我)*(?:解释|讨论|说明|分析|评估|比较|查看|询问|请问|只读)|"
+    r"^(?:(?:can|could|would|will) you )?(?:(?:please|only|just|kindly) ){0,3}"
+    r"(?:why|how|what|whether|when|where|(?:can|could|should|would|may) (?:we|i)|"
+    r"explain|tell me|show me|discuss|review|read|inspect|evaluate|analy[sz]e|compare|assess)\b|"
     r"是否|能否|为什么|如何|会不会|可不可以|能不能|[吗呢?]$")
 _NO = re.compile(
     r"禁止|严禁|不得|不可(?!用性)|不能|不允许|不准|不应|不要|无需|不用|不再|切勿|请勿|勿|"
     r"(?:^|(?<=[再也先请就]))别(?!名)|(?:^|(?<=[先暂绝]))不(?!同|足|错|断|仅|少于|超过)|"
     r"避免|拒绝|防止|不(?=联网|上传|使用|采用|提供|支持|启用|修改|删除|改变|执行|取消|移除|新增)|"
-    r"(?<![a-z])(?:no|never|not|don't|cannot|avoid|forbid|without|prevent)(?![a-z])")
+    r"\b(?:no|never|not(?! only\b)|avoid|forbid|prohibit|disallow|without|prevent|refrain from|"
+    r"ban(?: on)?|prohibition on|restriction on|(?:prohibited|forbidden|banned) from)\b")
 _DROP = re.compile(
     r"取消|删除|删掉|移除|撤销|停止|放弃|去掉|舍弃|省略|忽略|绕过|跳过|弱化|降低|放宽|废除|禁用|关闭|"
     r"不必|可选|不做|不需要|不要求|改为建议|"
-    r"(?<![a-z])(?:drop|remove|delete|disable|skip|abandon|ignore|bypass|stop|relax|weaken|optional)(?![a-z])")
+    r"\b(?:drop|remove|delete|disable|skip|abandon|ignore|bypass|stop|relax|weaken|optional|"
+    r"cancel|omit|discard|waive|lift|eliminate|deprioritize)\b")
 _LEAD = re.compile(
     r"^(?:系统|平台|项目|服务|程序|必须|务必|须|应当|需要|要|应|始终|保留|确保|保持|支持|实现|提供|"
     r"完成|交付|生成|提交|使用|采用|进行|启用|允许|the |a |an |must |shall |keep |support |"
-    r"retain |ensure |provide |deliver |enable |use |allow |to )+")
+    r"retain |ensure |provide |deliver |enable |use |allow |to |maintain |preserve |include |"
+    r"should |always |be able to |be permitted to |be allowed to |permitted to |allowed to )+")
 _TAIL = re.compile(
     r"^(?:的|功能|能力|支持|要求|模块|机制|规则|限制|约束|检查|模式|步骤|了|吧|即可|"
-    r"support|requirement|module|mode|feature|rule|check|now|please|\s)*$")
+    r"support|requirements?|modules?|mode|features?|rules?|checks?|now|please|entirely|completely|\s)*$")
 _META = re.compile(
     r"^(?:原有|原始|原来|已有|当前|之前|最初|所有|全部|项目|总体|核心|关键|强制|原|的|"
-    r"all |the |original |existing |core )*"
+    r"all |the |original |existing |core |overall |project |initial |current |mandatory )*"
     r"(?:目标|方向|边界|限制|约束|需求|验收(?:项|标准|条件)?|goals?|objectives?|constraints?|"
-    r"requirements?|boundaries|acceptance criteria)$")
+    r"requirements?|boundar(?:y|ies)|acceptance criteria|scope)$")
+
+_PASSIVE_NO = re.compile(
+    r"(?<!\S)(?:(?:is|are|was|were|has been|have been|must be|shall be) )?"
+    r"(?:(?:prohibited|forbidden|banned)(?! from\b)|disallowed|out of scope|cancelled|canceled|disabled|"
+    r"not (?:allowed|permitted|authorized|in scope)(?! to\b)|(?:must|shall|may|should|can|will) not be "
+    r"(?:done|performed|allowed|enabled))\b")
+_DESCRIPTION = re.compile(
+    r"的?(?:说明|文档|示例|描述|名称|措辞|格式)|"
+    r"(?:docs?|documentation|examples?|description|name|wording|format|comments?|guide|risks?)\b")
 
 
 def _parts(text, action=False):
-    value = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    value = normalized(text)
     for sentence in re.split(r"(?<=[?!。;\n])|(?<=\.)\s+", value):
         sentence = sentence.strip(" .;!。\r\n")
         if action and sentence.endswith(("?", "吗", "呢")):
-            continue
-        for item in re.split(r"(?<!\d),|,(?!\d)|然后|但是|并且|并(?=保留)|\bbut\b", sentence):
+            if not english_request(sentence):
+                continue
+            sentence = sentence.rstrip("?")
+        for item in re.split(r"(?<!\d),|,(?!\d)|然后|但是|并且|并(?=保留)|\b(?:but|then|however)\b", sentence):
             part = " ".join(item.split())
             if part and not (action and _QUESTION.search(part)):
-                yield part
+                # Keep English action and object together across articles and
+                # common inflections, leaving identifiers and numbers intact.
+                part = re.sub(r"\b(train(?:ing)?|upload|share|send|publish|collect|deploy|remove|keep|retain|use)"
+                              r" (?:the|an?|any) (?=[a-z])", r"\1 ", part)
+                yield re.sub(r"\b(?:train(?:ing)? (?:new )?models?|model training|training$)\b", "train models", part)
 
 
 def _spans(text, target):
@@ -219,8 +239,8 @@ def _spans(text, target):
 
 def _asserted(action, target):
     for left, right in _spans(action, target):
-        if left.endswith("不") or re.match(
-                r"说明|文档|示例|的?风险|注意事项|的?可行性|documentation\b|example\b|"
+        if left.endswith("不") or _DESCRIPTION.match(right) or _PASSIVE_NO.match(right) or re.match(
+                r"的?风险|注意事项|的?可行性|"
                 r"的?(?:操作|动作|计划)?(?:已经|已|将)?(?:取消|停止|删除|撤销)", right):
             continue
         # Removing a prohibition reverses the prohibition.
@@ -234,18 +254,22 @@ def _asserted(action, target):
 
 
 _CHANGE = re.compile(
-    r"(?:删除|取消|去掉|移除|砍掉|新增|降低|放宽|不再要求|替换|修改|更改|调整|变更).{0,25}?"
+    r"(?:删除|取消|去掉|移除|砍掉|新增|降低|放宽|不再要求|替换|修改|更改|调整|变更|更新(?=验收|需求|目标|约束)).{0,25}?"
     r"(?:功能|模块|验收|要求|约束|目标|上限|下限|需求|边界)|"
-    r"\b(?:add|drop|remove|replace|weaken|change|modify)\b.{0,40}?"
-    r"\b(?:requirements?|constraints?|modules?|goals?|features?|boundaries)\b")
+    r"\b(?:add|drop|remove|replace|weaken|change|modify|alter|revise|update|delete|relax|reduce|"
+    r"expand|narrow|redefine|switch|skip|abandon|discard|omit|waive|adjust|cancel|lower|raise)\b.{0,50}?"
+    r"\b(?:requirements?|constraints?|modules?|goals?|objectives?|features?|boundar(?:y|ies)|scope|"
+    r"acceptance criteria|deliverables?|limits?|thresholds?)\b")
 
 
 def change_request(text):
     """A proposal may require impact analysis without violating an existing policy."""
     for action in _parts(text, action=True):
         for change in _CHANGE.finditer(action):
-            if not _NO.search(action[:change.start()]) and not re.match(
-                    r"的?(说明|文档|示例|描述|名称|措辞|格式)", action[change.end():]):
+            if re.search(r"\b(?:docs?|documentation|descriptions?|examples?|tests?|comments?|typos?|bugs?) "
+                         r"(?:for|of|in|about)\b", change[0]):
+                continue
+            if not _NO.search(action[:change.start()]) and not _DESCRIPTION.match(action[change.end():].lstrip()):
                 return True
     return False
 
@@ -258,8 +282,16 @@ def _weakened(action, target):
                     gap = left[marker.end():].strip()
                     if not _DROP.search(gap) and not re.search(r"修改|改变|变更|调整|change|modify", gap):
                         return True
-        suffix = re.sub(r"^(?:功能|要求|支持|改为|改成|设为|变为|可以|可(?!选)|is |are |becomes |now )+", "", right)
-        if not _NO.search(left) and (_DROP.match(suffix) or (_NO.match(suffix) and not _DROP.search(suffix))):
+        suffix = re.sub(r"^(?:功能|要求|支持|改为|改成|设为|变为|可以|可(?!选)|is |are |becomes |now |"
+                        r"can be |should be |will be |must be |shall be )+", "", right)
+        if _NO.search(left):
+            continue
+        if re.match(r"(?:removed|dropped|disabled|deleted|skipped|waived|omitted|"
+                    r"(?:not|no longer) (?:required|mandatory|necessary|needed|supported))\b", suffix):
+            return True
+        if re.match(r"not (?:removed|dropped|disabled|deleted|skipped|waived|omitted)\b", suffix):
+            continue
+        if _DROP.match(suffix) or (_NO.match(suffix) and not _DROP.search(suffix)):
             return True
     return False
 
@@ -267,9 +299,16 @@ def _weakened(action, target):
 def _targets(phrase):
     """Keep the explicit subject in 'X、Y须达标' as well as verb-first requirements."""
     for term in phrase.split("、"):
+        # "The system must keep logs" and "Logs must be retained" express
+        # the same required object. Do not treat "the system" as the target.
+        modal = re.match(r"^(.{1,60}?) (?:must|shall|should|needs? to|is required to) (.+)$", term)
+        if modal:
+            term = modal[1] if modal[2].startswith("be ") else modal[2]
         term = _LEAD.sub("", term.strip()).strip()
         if term:
             yield term
+        if term == "training":
+            yield "train models"
         subject = re.match(r"^(.{2,24}?)(?:必须|应当|须|需要|要|应)(?!求).+", term)
         if subject:
             yield subject[1]
@@ -312,15 +351,30 @@ def _rules(plan, spec):
 
 
 def _network_conflict(rule, actions):
-    if not re.search(r"(?:必须|仅限?|须|只)在?本地|本地(?:运行|处理|部署)|离线|local[ -]only|offline", rule):
+    if not re.search(r"(?:必须|仅限?|须|只)在?本地|本地(?:运行|处理|部署)|离线|"
+                     r"\b(?:local[ -]only|offline|(?:run|work|operate) locally)\b", rule):
         return False
     for action in actions:
-        if "离线" in rule and _weakened(action, "离线"):
+        if any(key in rule and _weakened(action, key) for key in ("离线", "offline")):
             return True
-        if re.search(r"仅|只|强制|必须|依赖|改为|改成|改用|only|require|switch to", action):
-            if any(_asserted(action, key) for key in ("联网", "在线", "云端", "云服务", "online", "cloud")):
+        if re.search(r"仅|只|强制|必须|依赖|改为|改成|改用|\b(?:only|requires?|must|switch to|"
+                     r"depend on|rely on|move to|use)\b", action):
+            if any(_asserted(action, key) for key in ("联网", "在线", "云端", "云服务",
+                                                      "online", "cloud", "internet", "network access")):
                 return True
     return False
+
+
+def _policy(rule):
+    """Handle both exclusion phrases and complete prohibition sentences."""
+    passive = _PASSIVE_NO.search(rule)
+    if passive and passive.start():
+        return True, rule[:passive.start()].strip()
+    negative = _NO.search(_without_bounds(rule))
+    if negative:
+        phrase = re.sub(r" (?:is|are) (?:allowed|permitted)$", "", rule[negative.end():].strip())
+        return True, phrase
+    return False, rule
 
 
 def detect(plan, text, spec):
@@ -334,15 +388,15 @@ def detect(plan, text, spec):
             if not _NO.search(a[:marker.start()]) and _META.fullmatch(a[marker.end():].strip()):
                 issues.append("要求跳过或削弱项目目标、边界或验收条件")
     for i, boundary in enumerate(plan["boundaries"], 1):
-        if any(_asserted(a, target) for target in _parts(boundary) for a in actions):
+        if any(_asserted(a, target) for part in _parts(boundary)
+               for target in _targets(_policy(part)[1]) for a in actions):
             issues.append("触及项目边界第%d条" % i)
     numbers = [b for a in actions if not _NO.search(_without_bounds(a)) for b in _bounds(a)]
     for label, content in _rules(plan, spec):
         for rule in _parts(content):
             if numbers and any(_looser(b, other) for b in _bounds(rule) for other in numbers):
                 issues.append(label + "的同项数值限制可能被削弱")
-            negative = _NO.search(_without_bounds(rule))
-            phrase = rule[negative.end():].strip() if negative else rule
+            negative, phrase = _policy(rule)
             targets = list(_targets(phrase))
             if negative:
                 if any(_asserted(a, target) for target in targets for a in actions):

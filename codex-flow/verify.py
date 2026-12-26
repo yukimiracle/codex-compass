@@ -1,6 +1,7 @@
 """Deterministic checks. Task data never supplies code, commands or external URLs."""
 import hashlib
 import json
+from i18n import tr
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -173,7 +174,7 @@ def evaluate(name, save=False):
         try:
             if path not in files:
                 data = blob(project_file(path))
-                require(data, "空交付物")
+                require(data, tr("空交付物", "Empty deliverable"))
                 entry = files[path] = {"sha256": digest(data)}
                 if ("trace" in stamp or Path(path).suffix.lower() in (".docx", ".pptx") or
                         any(x["file"] == path and x["check"] != "manual" for x in spec["requirements"])):
@@ -188,19 +189,19 @@ def evaluate(name, save=False):
                 review = evidence.get(rid, {})
                 if (review.get("sha256") == row["sha256"] and review.get("spec") == stamp["spec"]
                         and nonempty(review.get("evidence"))):
-                    row.update(status="pass", reason="已记录复核", review=review)
+                    row.update(status="pass", reason=tr("已记录复核", "Review recorded"), review=review)
                 else:
-                    row.update(status="review", reason="待复核或文件已改变")
+                    row.update(status="review", reason=tr("待复核或文件已改变", "Review pending or file changed"))
             else:
                 text = files[path]["text"]
-                require(text.strip(), "正文为空")
+                require(text.strip(), tr("正文为空", "Empty content"))
                 wrong = [s for s in r["terms"] if (s in text) != (kind == "contains")]
                 if wrong:
-                    row["reason"] = ("缺少 " if kind == "contains" else "仍含 ") + repr(wrong)[:180]
+                    row["reason"] = (tr("缺少 ", "Missing ") if kind == "contains" else tr("仍含 ", "Still contains ")) + repr(wrong)[:180]
                 else:
-                    row.update(status="pass", reason="正文检查通过")
+                    row.update(status="pass", reason=tr("正文检查通过", "Content check passed"))
         except FileNotFoundError:
-            row["reason"] = "未找到交付物"
+            row["reason"] = tr("未找到交付物", "Deliverable not found")
         except Exception as exc:
             row["reason"] = str(exc)[:200] or type(exc).__name__
     report = dict(task=name, baseline=stamp, results=rows, version="2.0")
@@ -209,6 +210,6 @@ def evaluate(name, save=False):
         trace = completion(name, stamp, files, rows, details, save)
         report.update(version="2.5", trace=trace)
         rows.append(dict(id="@AUDIT", status="pass" if trace["passed"] else "fail",
-                         reason="终审覆盖通过" if trace["passed"] else trace["audit_errors"][0]))
+                         reason=tr("终审覆盖通过", "Source audit passed") if trace["passed"] else trace["audit_errors"][0]))
     report["passed"] = all(x["status"] == "pass" for x in rows)
     return report

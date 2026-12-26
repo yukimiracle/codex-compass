@@ -1,5 +1,6 @@
 """Task-local change detection and bounded history. Verification stays in flow.py."""
 import json
+from i18n import tr
 from datetime import datetime, timezone
 
 from verify import checked, digest, item, project_file, read_json, write_json
@@ -70,7 +71,7 @@ def observe(name, report, event, level="strict"):
         watch = _fingerprint(name)
     except (OSError, ValueError, KeyError, TypeError):
         watch = None
-        alerts.append("监督记录无法核对文件变化，下次将重新验收。")
+        alerts.append(tr("监督记录无法核对文件变化，下次将重新验收。", "Cannot verify file changes. Rechecking on the next event."))
 
     previous = old.get("statuses", {})
     error = bool(report.get("error"))
@@ -88,21 +89,31 @@ def observe(name, report, event, level="strict"):
     pending.difference_update(recovered)
     pending.update(regressions)
     if error:
-        alerts.append("无法核验任务，请检查原件、基线及复核文件。保留上次验收状态。")
+        alerts.append(tr("无法核验任务，请检查原件、基线及复核文件。保留上次验收状态。", "Verification unavailable. Check originals, baseline and reviews. Previous status retained."))
     if regressions:
-        alerts.append("已通过项回退：" + "、".join(regressions[:8]) + "。请检查修改并复验。")
+        alerts.append(tr("已通过项回退：", "Previously passing checks regressed: ") +
+                      tr("、", ", ").join(regressions[:8]) + tr("。请检查修改并复验。", ". Inspect and recheck."))
 
-    failed = sorted((r["id"], r.get("reason", "")) for r in rows
+    # Compare failed checks and their evidence, independent of translated diagnostics.
+    failed = sorted((r["id"], r.get("sha256"), r.get("file")) for r in rows
                     if r["status"] == "fail" and r["id"] != "@DIRECTION")
-    # Store only a digest of diagnostic details. Never log prompts, source text or evidence.
-    signature = digest(json.dumps(failed).encode()) if failed and not draft and not error else ""
+    # Never log prompts, source text or evidence.
+    signature = ""
+    if failed and not draft and not error:
+        evidence = []
+        if any(row[0] == "@AUDIT" for row in failed):
+            evidence = sorted((r["id"], r.get("sha256")) for r in rows if "file" in r)
+            audit = checked(item(name) / "final_audit.json")
+            if audit.is_file():
+                evidence.append(("@AUDIT", digest(audit.read_bytes())))
+        signature = digest(json.dumps([failed, evidence]).encode())
     attempts = old.get("attempts", 0) if signature and signature == old.get("failure") else 0
     explicit = event in ("checkpoint", "submit")
     if explicit and signature:
         attempts += 1
-        pending.update(k for k, _ in failed)
+        pending.update(row[0] for row in failed)
     if attempts >= 2 and explicit:
-        alerts.append("相同检查已连续失败，暂停重复尝试，核对依据和失败原因后换一种修复方法。")
+        alerts.append(tr("相同检查已连续失败，暂停重复尝试，核对依据和失败原因后换一种修复方法。", "Repeated failure. Stop retrying. Inspect evidence and try a different fix."))
 
     # Count unchanged stage checkpoints only. Reads, waiting for review and tool
     # traffic alone cannot establish that a task has stalled.
@@ -112,7 +123,7 @@ def observe(name, report, event, level="strict"):
     elif event in ("note", "checkpoint"):
         stagnant += 1
     if stagnant == 3 and event in ("note", "checkpoint"):
-        alerts.append("连续三个阶段检查未见验收进展，请核对未完成项、依赖与下一步。")
+        alerts.append(tr("连续三个阶段检查未见验收进展，请核对未完成项、依赖与下一步。", "Three checkpoints without progress. Recheck pending items, dependencies and next steps."))
 
     status = "error" if error else "draft" if draft else "passed" if report.get("passed") else "open"
     history = old.get("history", [])[-(KEEP-1):]

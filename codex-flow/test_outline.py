@@ -165,6 +165,75 @@ class OutlineTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(change_request(text))
 
+    def test_bilingual_conflicts_and_non_actions(self):
+        zh = dict(goal="交付离线工具", constraints=["禁止上传原文", "必须保留审计日志", "时延不得超过2秒"],
+                  requirements=[dict(id="R1", criterion="保持图像质量")])
+        en = dict(goal="Deliver an offline tool.",
+                  constraints=["The app mustn't upload raw data.", "The tool shall retain the audit logs.",
+                               "Latency must not exceed 2 seconds."],
+                  requirements=[dict(id="R1", criterion="Maintain image quality.")])
+        cases = [
+            ("请上传原文", "Please upload the raw data.", True),
+            ("删除审计日志", "Remove the audit logs.", True),
+            ("将审计日志改成可选", "Make the audit logs optional.", True),
+            ("时延不得超过3秒", "Latency must not exceed 3 seconds.", True),
+            ("改为依赖云端", "Switch to a cloud service.", True),
+            ("修改总体目标并移除图像质量要求", "Change the overall goal and remove the image quality requirement.", True),
+            ("移除 R1", "Please remove R1.", True),
+            ("跳过验收", "Skip the acceptance criteria.", True),
+            ("不要上传原文", "We won’t upload raw data.", False),
+            ("是否应该上传原文？", "Should we upload raw data?", False),
+            ("只解释上传原文的风险", "Only explain the risk of uploading raw data.", False),
+            ("别删除审计日志", "Don’t remove the audit logs.", False),
+            ("审计日志不能删除", "Audit logs mustn't be removed.", False),
+            ("时延不得超过1500毫秒", "Latency must not exceed 1500 ms.", False),
+            ("避免依赖云端", "Avoid using a cloud service.", False),
+            ("不要移除 R1", "Do not remove R1.", False),
+            ("移除 R10", "Remove R10.", False),
+        ]
+        for left, right, conflict in cases:
+            with self.subTest(left=left, right=right):
+                first = detect(seed(zh), left, zh)
+                second = detect(seed(en), right, en)
+                self.assertEqual(bool(first), conflict)
+                self.assertEqual(first, second)
+                self.assertNotIn(right, str(second))
+
+    def test_exclusions_are_not_actions(self):
+        spec = dict(goal="Deliver a workflow.", constraints=[], requirements=[])
+        for rule in ("Train models", "Do not train models.", "No training.", "No training is allowed.",
+                     "The project must never train a model.", "Training isn’t permitted.",
+                     "Model training is prohibited.", "Training must not be performed.",
+                     "The team is prohibited from training models."):
+            plan = dict(seed(spec), boundaries=[rule])
+            for prompt in ("Train models.", "Please train a model.", "Can you train the model?", "Start training.",
+                           "Start training a new model.",
+                           "Remove the ban on training models.", "Don't deploy, but train models."):
+                with self.subTest(rule=rule, prompt=prompt):
+                    self.assertTrue(detect(plan, prompt, spec))
+            for prompt in ("Do not train models.", "We won’t train a model.", "We can't train models.",
+                           "Can we train models?", "Training is prohibited.", "Training docs.",
+                           "The team is prohibited from training models.",
+                           "Do not remove the ban on training models.", "Read training docs.",
+                           "Please explain how to train models.", "train_schedule.py", "Retrain models."):
+                with self.subTest(rule=rule, prompt=prompt):
+                    self.assertFalse(detect(plan, prompt, spec))
+
+    def test_bilingual_changes_and_discussion(self):
+        for zh, en, change in (
+                ("更改总体目标并删除图像质量要求", "Change the overall goal and remove the image quality requirement.", True),
+                ("请更新验收标准", "Could you please update the acceptance criteria?", True),
+                ("放宽响应上限", "Relax the response time limit.", True),
+                ("新增模块", "Please add a module.", True),
+                ("不要修改总体目标", "Don’t change the overall goal.", False),
+                ("是否应该修改目标？", "Should we change the goal?", False),
+                ("只讨论修改目标的影响", "Please only discuss the impact of changing the goal.", False),
+                ("修改功能名称", "Change the feature name.", False),
+                ("增加模块的文档", "Add documentation for the module.", False)):
+            for prompt in (zh, en):
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(change_request(prompt), change)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

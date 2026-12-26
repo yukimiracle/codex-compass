@@ -12,6 +12,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import activity
+import i18n
 import direction
 import outline
 import scope
@@ -28,17 +29,80 @@ WHY = dict(escalation="多次从排查转向新的检测或分割方法",
 RANK = list(LEVEL)
 CHAIN = {"investigate", "detect", "segment"}
 LABELS = dict(dataset="准备训练集", train="训练模型", deploy="部署到生产", bulk="批量生成")
-ALLOW = dict(train=r"训练模型|模型训练|训练.{0,8}(?:模型|网络)|微调|fine.tun|train(?:ing)?\b",
-             dataset=r"构建训练集|制作训练集|准备训练集|build.{0,10}dataset",
-             deploy=r"部署|上线|deploy", bulk=r"批量生成|批量推理|batch (?:inference|generation)")
-NEG = re.compile(r"不|仅|禁止|不得|避免|拒绝|无须|无需|排除|模拟|示例|防止|检查|阻止|without|avoid|never|no[t ]",re.I)
+ALLOW = dict(
+    train=r"训练模型|模型训练|训练.{0,8}(?:模型|网络)|微调|"
+          r"\b(?:(?:re|pre)?train(?:ing)?|fine[ -]?tun(?:e|ing))\b"
+          r"(?![ -](?:schedules?|timetables?|times?|stations?|tickets?|sets?|data\w*|materials?)\b)",
+    dataset=r"(?:构建|制作|准备|生成|收集)(?:训练集|训练数据|数据集)|"
+            r"\b(?:prepare|build|create|generate|collect|preprocess)\b.{0,36}"
+            r"\b(?:data[ -]?sets?|training (?:data|sets?))\b",
+    deploy=r"部署|上线|\b(?:re)?deploy(?:ment|ing)?\b|\brelease to production\b",
+    bulk=r"批量(?:生成|推理|渲染)|\b(?:batch|bulk)[ -](?:image )?(?:generat(?:e|ion)|render(?:ing)?|inference)\b|"
+         r"\b(?:generate|render)\b.{0,40}\b(?:in (?:batches|bulk)|batches? of)\b")
+# Prohibitions can name a family without an action verb. Such a mention
+# alone must never authorize the corresponding command.
+EXCLUDE = dict(train=r"训练|\b(?:(?:re|pre)?trained|fine[ -]?tuned)\b",
+               dataset=r"训练集|数据集|训练数据|\b(?:data[ -]?sets?|training (?:data|sets?))\b",
+               deploy=r"\b(?:(?:re)?deploy(?:ments?|ed)|released to production)\b",
+               bulk=r"批量|\b(?:batch(?:es)?|bulk)\b")
+NEG = re.compile(
+    r"不|仅|禁止|不得|避免|拒绝|无须|无需|排除|模拟|示例|防止|检查|阻止|"
+    r"\b(?:without|avoid|never|no|not|cannot|\w+n['’]t|forbid(?:den)?|prohibit(?:ed)?|"
+    r"prevent|ban(?:ned)?|disallow(?:ed)?|exclude[ds]?|unauthori[sz]ed|skip(?:ped)?|"
+    r"disable[ds]?|out of scope|off[ -]limits)\b", re.I)
+REFERENCE = re.compile(
+    r"[?？]|文档|说明|教程|计划|讨论|只读|脚本|命令|"
+    r"^\s*(?:test|study|evaluate|inspect|describe|compare|analy[sz]e)\b|"
+    r"\b(?:docs?|documentation|document|examples?|guides?|tutorials?|reports?|logs?|"
+    r"scripts?|commands?|plans?|planning|read|explain|discuss|review|simulate|mock|dry[ -]?run)\b", re.I)
+
+
+def _action(match):
+    """Filter individual references so an explicit second action still counts."""
+    before = match.string[:match.start()]
+    after = match.string[match.end():]
+    if re.search(r"\bfor\s+(?:model\s+)?$", before, re.I):
+        return False
+    if re.search(r"\b(?:data[ -]?sets?|data|tools?|pipelines?|scripts?)\s+to\s+$", before, re.I):
+        return False
+    if re.match(r"[ -](?:config(?:uration)?s?|pipelines?|tools?|workflows?|utilities|utility|code)\b",
+                after, re.I):
+        return bool(re.search(r"\b(?:run|execute|start|launch)\s+(?:(?:a|the|our|model)\s+)*$", before, re.I))
+    return True
+
+
+def _families(text, boundary=False):
+    """Separate goal scope from exclusions. A negative always wins for its family."""
+    allowed, excluded = set(), set()
+    # Python treats both Han characters and Latin letters as word characters.
+    # Keep mixed prohibitions like 禁止training visible to English word boundaries.
+    text = re.sub(r"(?<=[\u3400-\u9fff])(?=[a-z])|(?<=[a-z])(?=[\u3400-\u9fff])", " ", text, flags=re.I)
+    for clause in re.split(r"[。；;\n]|(?<=[.!?])\s+|"
+                           r"(?:[,，]\s*|\s+but\s+)(?=禁止|不得|不要|避免|(?:but )?(?:do not|don't|no|never|avoid)\b)|"
+                           r"\s+(?=without (?:deployment|training|fine[ -]?tuning|batch generation)\b)",
+                           text, flags=re.I):
+        negative = boundary or NEG.search(clause)
+        if not negative and REFERENCE.search(clause):
+            continue
+        if not negative:
+            # Editing train.py does not request training.
+            clause = re.sub(r"(?<!\S)\S+\.(?:py|sh|ps1|cmd|bat|exe|js|ts|rb)\b", "", clause, flags=re.I)
+        for family, pattern in ALLOW.items():
+            if negative:
+                if re.search(pattern, clause, re.I) or re.search(EXCLUDE[family], clause, re.I):
+                    excluded.add(family)
+            elif any(_action(m) for m in re.finditer(pattern, clause, re.I)):
+                allowed.add(family)
+    return allowed - excluded, excluded
 
 
 def category(text):
-    if re.search(ALLOW["train"], text, re.I) and not NEG.search(text):
+    if "train" in _families(text)[0]:
         return "training"
-    for key, token in (("workflow","工作流|comfyui|workflow"), ("software","代码|软件|系统|开发|software"),
-                       ("document","报告|文档|论文"), ("research","研究|调研")):
+    for key, token in (("workflow","工作流|comfyui|workflow"),
+                       ("software",r"代码|软件|系统|开发|\b(?:software|code|app|system)\b"),
+                       ("document",r"报告|文档|论文|\b(?:documents?|documentation|reports?|papers?)\b"),
+                       ("research",r"研究|调研|\b(?:research|survey)\b")):
         if re.search(token, text, re.I):
             return key
     return "general"
@@ -158,13 +222,17 @@ def _cost(f, d, spec):
         plan = d["plan"]
         if outline.detect(plan,LABELS[f["family"]],spec):
             return "boundary"
-        patterns = [ALLOW[f["family"]]]
+        families = {f["family"]}
         if f["kind"]=="dataset":
-            patterns.append(ALLOW["train"])
-        negative = plan["boundaries"]+[x for x in plan["constraints"]+[plan["goal"]] if NEG.search(x)]
-        if any(re.search(p,x,re.I) for x in negative for p in patterns):
+            families.add("train")
+        allowed, excluded = _families(plan["goal"])
+        for text in plan["boundaries"]:
+            excluded.update(_families(text, boundary=True)[1])
+        for text in plan["constraints"] + [r["criterion"] for r in spec["requirements"]]:
+            excluded.update(_families(text)[1])
+        if families & excluded:
             return "boundary"
-        if any(re.search(p,plan["goal"],re.I) for p in patterns):
+        if families & allowed:
             return None
     return "cost"
 
@@ -319,6 +387,7 @@ def _launch(name,key,packet,ticket):
     data = json.dumps([name,key,packet,ticket]).encode()
     try:
         proc = subprocess.Popen([sys.executable,"-I","-B","-X","utf8",str(Path(__file__).resolve()),"--dispatch"],
+            env=dict(os.environ, CODEX_FLOW_LANG=i18n.language),
             cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0), start_new_session=os.name!="nt")
         with proc.stdin:
@@ -333,6 +402,8 @@ def message(s, track=None):
     key=(_track_id(track["module"],track["route"]) if track else s.get("focus"))
     view=track or s
     msg = "3C " + LEVEL[view["level"]] + "，" + WHY[view["reason"]] + "。"
+    if i18n.en():
+        return i18n.risk_message(s, view, key)
     if view["level"]=="watch":
         return msg + "先用相同条件对比原目标收益。"
     scopes=list(dict.fromkeys(_label(h) for h in s["holds"]))
@@ -454,12 +525,17 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
                 held_cost=bool(f["high"] and t and t.get("reason")=="escalation" and
                                not t.get("cost_reviewed") and hold.get("reason")=="escalation")
                 if not held_cost:
+                    if i18n.en():
+                        return ("3C.2 Hold for " + i18n.scope_text(hold) + ". " +
+                                i18n.WHY.get(hold.get("reason"), "Pending review") +
+                                ". Verify this route before retrying."), True
                     return ("3C.1 "+_label(hold)+"仍受限制，"+
                             WHY.get(hold.get("reason"),"方向待复核")+"。先复验该路线，其他独立模块可继续。"),True
             elif not cost:
                 if f["high"] and not module:
                     _decision(s,module,route,False,"unknown",limit)
-                    return "3C.1 高成本入口归属不明，先核对模块、路线与依赖。",True
+                    return i18n.tr("3C.1 高成本入口归属不明，先核对模块、路线与依赖。",
+                                   "3C.2 Unknown high-cost entry point. Verify the module, route and dependencies."),True
                 if f["high"]:
                     s["admitted"]+=1
                     _decision(s,module,route,True,"in_scope",limit)
@@ -501,7 +577,7 @@ def observe(name, key, event, report=None, hint="general", change=False, trigger
         t=s["tracks"].get(_track_id(module,route),t)
     if not active:
         return "",False
-    return message(s,t) or ("3C.1 本次操作需复核。" if pre else ""),pre
+    return message(s,t) or (i18n.tr("3C.1 本次操作需复核。", "3C.2 Review required.") if pre else ""),pre
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--dispatch"]:

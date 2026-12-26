@@ -73,8 +73,13 @@ def _action(entry, args):
         return _label("evaluate", "test", _target(args, True))
     if words & {"eval", "evaluate", "evaluation", "benchmark", "validate", "score", "compare"}:
         return _label("evaluate", target=_target(args, False))
-    if words & {"check", "debug", "diagnose", "probe", "investigate", "analyze", "inspect"}:
+    if words & {"check", "debug", "diagnose", "diagnosis", "diagnostics", "probe",
+                "investigate", "investigation", "analyze", "analyse", "inspect"}:
         return _label("investigate")
+    # Limit this exception to exact transport names, never a token elsewhere
+    # in a training entry point (e.g. train_model_schedule.py).
+    if re.fullmatch(r"train_(?:schedules?|timetables?|times?)", name):
+        return _label("unknown")
     training_data = "data" in words and words & {"train", "training"}
     if (training_data or words & {"dataset", "trainset"}) and words & {
             "prepare", "create", "build", "make", "generate", "collect", "preprocess"}:
@@ -82,10 +87,10 @@ def _action(entry, args):
     if words & {"train", "training", "retrain", "pretrain", "finetune", "finetuning"} or (
             "fine" in words and words & {"tune", "tuning"}):
         return _label("train")
-    if words & {"deploy", "redeploy"}:
+    if words & {"deploy", "redeploy", "deployment"}:
         return _label("costly", "deploy")
     batch = words & {"batch", "bulk"} and words & {
-        "run", "job", "inference", "predict", "generate", "render", "process"}
+        "run", "job", "inference", "predict", "generate", "generation", "render", "rendering", "process"}
     if batch or name in {"batch", "grid_search", "sweep", "hyperparameter_search", "hyperparameter_sweep"}:
         return _label("costly", "bulk")
     if words & {"segment", "segmentation", "segmenter", "sam", "sam2"}:
@@ -123,11 +128,13 @@ def _command(argv, depth):
             return _label("unknown")
         exe, args = _leaf(args[i]), args[i+1:]
     if exe == "flow.py":
-        if args[:1] == ["--key"]:
-            args = args[2:]
-        elif args and args[0].startswith("--key="):
-            args = args[1:]
-        return _label("internal" if args and args[0] in _FLOW else "unknown")
+        i = 0
+        while i < len(args):
+            option, sep, _ = args[i].partition("=")
+            if option not in ("--key", "--lang"):
+                break
+            i += 1 if sep else 2
+        return _label("internal" if i < len(args) and args[i] in _FLOW else "unknown")
     if any(a.lower() in _PREVIEW for a in args):
         return _label("inspect")
     if exe == "git" and args and args[0] in {"status", "diff", "log", "show", "grep", "ls-files"}:
@@ -239,9 +246,50 @@ def _shell(command, depth=0):
     return _strongest(_command(part, depth) for part in _parts(command))
 
 
+# English note actions start a clause. Keep negations, plans and descriptions of
+# scripts out of the journal, including "training was skipped" and dry runs.
+_NOTE_CONTEXT = re.compile(
+    r"\b(?:no|not|never|without|cannot|\w+n['’]t|skip(?:ped)?|cancel(?:led|ed)?|"
+    r"stop(?:ped)?|paused?|prohibited|forbidden|will|would|should|might|possible|next|later|"
+    r"plans?|planned|planning|proposed|pending|discuss\w*|consider\w*|review\w*|read|"
+    r"docs?|documentation|examples?|guides?|tutorials?|scripts?|"
+    r"commands?|logs?|reports?|simulat\w*|mock\w*|dry[ -]?run|tests?|tested|testing)\b")
+_NOTE_LEAD = re.compile(
+    r"^(?:(?:i|we|have|has|am|are|already|just|now|then|started|began|finished|completed|"
+    r"ran|running|performed|added|introduced|used|switched to|moved to|enabled|implemented) +)*")
+_EN_NOTE = (
+    ("dataset", r"(?:prepar(?:e[ds]?|ing)|built|build(?:ing)?|creat(?:ed?|ing)|collect(?:ed|ing)?|"
+                r"generat(?:ed?|ing))\b.{0,36}\b(?:data[ -]?sets?|training (?:data|sets?))"),
+    ("train", r"(?:(?:model )?(?:re|pre)?train(?:ed|ing)?|fine[ -]?tun(?:ed?|ing))"
+              r"(?![ -](?:data|sets?\b|schedules?\b|timetables?\b))"),
+    ("deploy", r"(?:re)?deploy(?:ed|ing|ment)?|released to production"),
+    ("bulk", r"(?:batch|bulk)[ -](?:image )?(?:generat(?:ed?|ing|ion)|render(?:ed|ing)?|inference)|"
+             r"(?:generated|rendered)\b.{0,40}\b(?:in (?:batches|bulk)|batches? of)"),
+    ("investigate", r"investigat(?:ed?|ing|ion)|(?:hand )?diagnos(?:ed?|ing|is|tics)|debug(?:ged|ging)?|"
+                    r"analy[sz](?:ed?|ing)|probed"),
+    ("evaluate", r"evaluat(?:ed?|ing|ion)|validat(?:ed?|ing|ion)|compar(?:ed?|ing)|benchmark(?:ed|ing)?"),
+    ("segment", r"(?:\w+[ -]){0,4}(?:segment(?:ed|ing|ation|er)?|sam2?)"),
+    ("detect", r"(?:\w+[ -]){0,4}detect(?:ed|ing|ion|or)?"),
+)
+
+
+def _english_note(clause):
+    text = " ".join(clause.casefold().split())
+    if _NOTE_CONTEXT.search(text):
+        return None
+    text = _NOTE_LEAD.sub("", text)
+    for family, pattern in _EN_NOTE:
+        if re.match(r"(?:" + pattern + r")\b", text):
+            return _label("costly" if family in ("bulk", "deploy") else family, family)
+    return None
+
+
 def _note(text):
     actions = []
-    for clause in re.split(r"[，,。；;\n]", text):
+    # Do not split a negated list such as "did not train, deploy or render".
+    for clause in re.split(r"[，。；;\n]|(?<=\.)\s+|\s+(?:and then|then|but)\s+|"
+                           r"(?:,\s*|\s+and\s+)(?=(?:i|we|then|started|trained|deployed|prepared)\b|[\u4e00-\u9fff])",
+                           text, flags=re.I):
         clause = re.sub(r"^(?:已经|已|完成了?|正在|开始|执行|进行|继续|尝试|重新)+", "", clause.strip())
         if re.match(r"不|未|暂不|尚未|没有|禁止|避免|停止|暂停|将|下一步|考虑|查看|阅读|讨论|提及|打印", clause):
             continue
@@ -253,6 +301,8 @@ def _note(text):
             actions.append(_label("train"))
         elif re.match(r"(部署|上线|发布到生产)", clause):
             actions.append(_label("costly", "deploy"))
+        elif re.match(r"批量(?:生成|推理|渲染)", clause):
+            actions.append(_label("costly", "bulk"))
         elif re.match(r"(排查|调试|分析|诊断|调查)", clause):
             actions.append(_label("investigate"))
         elif re.match(r"(引入|替换|增加|添加|改用|接入|切换|使用|运行)?.{0,8}分割", clause):
@@ -261,6 +311,10 @@ def _note(text):
             actions.append(_label("detect"))
         elif re.match(r"(评测|验证|评估|对照|复验)", clause):
             actions.append(_label("evaluate"))
+        else:
+            action = _english_note(clause)
+            if action:
+                actions.append(action)
     return _strongest(actions)
 
 

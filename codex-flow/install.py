@@ -13,7 +13,8 @@ import tempfile
 SOURCE = Path(__file__).resolve().parent
 # Install the license before any new code. The host project's LICENSE is out of scope.
 LICENSE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-FILES = ("LICENSE", "install.py", "flow.py", "verify.py", "AGENTS.fragment.md",
+FILES = ("LICENSE", "i18n.py", "bilingual_demo.py", "test_i18n.py", "GUIDE-3C.2.md",
+         "install.py", "flow.py", "verify.py", "AGENTS.fragment.md",
          "README.md", "example.json", "test_flow.py", ".gitignore",
          "source_parser.py", "constraint_check.py", "traceability.py",
          "test_sources.py", "test_constraints.py", "test_trace.py",
@@ -135,9 +136,29 @@ V3C1 = {
 }
 
 
+# Unchanged files inherit the checksums of 3C.
+V3C11 = {**V3C, **{
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "install.py": "28f41e6489e6dd6fceb64da70fd84e0b35da6c625499dfc218d8fcf4c9ef24a5",
+    "flow.py": "76bcdb3500e7245f0949b0c28402fc16f26d3adcbd0592bbf21aec6394143754",
+    "AGENTS.fragment.md": "ad3559b3f786bf61a66e20ec8025d2291e0b3ef5492d290bcb26a987a6093480",
+    "README.md": "e577a9e9f2ecf61ec231e0705daddd04068c692b95de57bc306d8b81d8bfe402",
+    "test_upgrade.py": "1b64bbe09fbaf20209dc8bf6f7ec2c5805ea7a21c370a7792c60a09715551730",
+    "outline.py": "4f31f085c9c15667fa64d001459fbb8b578b4fffac00e372e2dd5966e720bd50",
+    "direction.py": "b4680b8cf84fd6c0572c2f5bcb07e46f17797e074284ac2aea0807953b3a6e8b",
+    "activity.py": "be8642b643fb5a4b6d536eb4ab61887e01ba3f5e0f3d8d080935c2fc35bcae25",
+    "sentinel.py": "4be440f2b609611b7daf5fc6bb2b25e2b5ce340d4492986f8f02e146ffc4eb8b",
+    "review_worker.py": "f6dcceffb0de508a9b25557f7f588e60331d5f651a0656902195212d3ca28938",
+    "scope.py": "ced39fa4de5bf4a460fd2cd5e3bdd03e3af082a9f594f3e6a800aff4f19eddcc",
+    "test_scope.py": "58a4561f7458f6034510509e3520ca73307dffcac9179e6d517dad2cceb82802",
+    "test_isolation.py": "33edad8263a1f43eb91c0837d0cc9f89b4f2a2d4229699e80f6cbdf16e0ee689",
+    "GUIDE-3C.1.md": "4485ddb73d6cb18a2b07862bce0a3f39d5de1e49894bc4c307d6d8feefa8f592"
+}}
+
+
 def _is_release_file(name, data):
     checksum = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C, V3C1))
+    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C, V3C1, V3C11))
 
 
 def hook_command(root):

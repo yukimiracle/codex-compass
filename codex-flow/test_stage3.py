@@ -22,6 +22,66 @@ ADVICE = "交付文档前核对占位符并检查关键图表。"
 PROMPT = "请整理文档格式并检查图表"
 
 
+class BilingualRouting(unittest.TestCase):
+    def test_equivalent_requests_and_questions(self):
+        cases = [
+            ("请解释如何迁移数据库。", "Please explain how to migrate the database.", "light", True, "software"),
+            ("只读检查跨模块迁移", "Read-only: inspect the cross-module migration.", "light", True, "software"),
+            ("暂停部署", "Please hold off on deployment.", "light", True, "software"),
+            ("不要训练模型。", "Do not train models.", "light", True, "general"),
+            ("只讨论是否应该改动目标", "Only discuss whether to change the goal.", "light", True, "general"),
+            ("目前进度如何？", "Give me a progress update.", "light", True, "general"),
+            ("润色第一段落", "Please polish the first paragraph.", "light", False, "document"),
+            ("整理表格", "Clean up the spreadsheet.", "standard", False, "data"),
+            ("生成报告并保留原件", "Generate a report without modifying the originals.", "standard", False, "document"),
+            ("新增一个 API 并补回归测试", "Could you add an API and regression tests?", "standard", False, "software"),
+            ("修复暂停按钮功能", "Fix the pause button in the app.", "standard", False, "software"),
+            ("交付用于手部和服装批量生成的 ComfyUI 图像工作流",
+             "Deliver a ComfyUI image workflow with batch generation for hands and clothing.",
+             "standard", False, "software"),
+            ("撰写文献综述", "Write a literature review.", "strict", False, "research"),
+            ("申请专利", "Create a patent application.", "strict", False, "research"),
+            ("按任务书编写技术方案", "Draft a technical proposal from the task brief.", "strict", False, "document"),
+            ("编写数据库迁移计划", "Write a database migration plan.", "strict", False, "software"),
+            ("执行数据库迁移计划", "Execute the database migration plan.", "engineering", False, "software"),
+            ("搭建监控平台", "Can you build a monitoring platform?", "engineering", False, "software"),
+            ("构建应用", "Build an application.", "engineering", False, "software"),
+            ("实现前后端联调", "Implement the front end and back end.", "engineering", False, "software"),
+            ("实现跨模块接口", "Would you implement a cross-module API?", "engineering", False, "software"),
+            ("跨仓库重构", "Refactor across repositories.", "engineering", False, "software"),
+            ("跨项目集成接口", "Integrate APIs across projects.", "engineering", False, "software"),
+        ]
+        for zh, en, level, readonly, topic in cases:
+            for prompt in (zh, en):
+                with self.subTest(prompt=prompt):
+                    route = classify(prompt)
+                    self.assertEqual((route["level"], route["readonly"], route["topics"]),
+                                     (level, readonly, [topic]))
+
+    def test_english_readonly_priority_and_bound_metadata(self):
+        for prompt in ("Make no changes to this repository.", "Don’t run the migration.",
+                       "Please tell me about the full-stack system.", "Could you show me how to add a module?",
+                       "Just inspect the deployment.", "We won't train models.", "Training is prohibited.",
+                       "Can we change the acceptance criteria?", "Review the plan without editing files."):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(classify(prompt, bound=True)["readonly"])
+        self.assertFalse(classify("Don't train models. Generate a report.")["readonly"])
+        for prompt in ("Change the overall goal and remove the image quality requirement.",
+                       "Can you please change the project goal?", "Can you train a model?",
+                       "Implement a read-only field.", "Update the stop button."):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(classify(prompt)["readonly"])
+        self.assertEqual(classify("Fix a typo", bound=True)["level"], "strict")
+        self.assertEqual(classify("Do not train models.", bound=True, task_metadata=True)["level"], "strict")
+        self.assertEqual(classify("Build a software platform.", bound=True, task_metadata=True)["level"],
+                         "engineering")
+
+    def test_topic_word_boundaries(self):
+        self.assertEqual(classify("Excellent description of my preferences.")["topics"], ["general"])
+        self.assertEqual(classify("Citations, presentations, tests and charts.")["topics"],
+                         ["document", "research", "software", "data"])
+
+
 class StageThree(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

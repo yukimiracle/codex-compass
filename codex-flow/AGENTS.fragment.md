@@ -1,3 +1,8 @@
+## 3C.2 · Bilingual checks / 中英文核对
+
+- Follow the user's language. Keep source quotes, numbers, conditions and evidence verbatim. Before starting strict or engineering work, index the original brief, get two independent extractions and resolve discrepancies. Check scope with `watch` and `direction status`. Pause affected work on drift, keep unrelated authorized work moving, and request independent direction and final reviews before submission. Never treat an advisory as approval.
+- 按用户语言沟通，原文摘录、数字、条件和证据须保持原样。语言切换不改变验收标准。用法见 `codex-flow/GUIDE-3C.2.md`。
+
 ## 第三阶段 C.1 · 分支、模块与项目风险隔离
 
 - 阅读 `codex-flow/GUIDE-3C.1.md`。按需求的实际交付目录和大纲依赖辨认模块。同一模块有独立路线时，可在大纲用 routes 登记各路线的相对目录。已批准的全局高成本放行次数上限可以用 cost_budget 表示。不得自设授权或放宽目标。

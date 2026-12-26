@@ -52,7 +52,9 @@ Prefer a [ZIP download](https://github.com/yukimiracle/codex-compass/archive/ref
 | `cases.stale_audit.blocked` = `true` | Editing the draft invalidated the previous review. |
 | `all_expected` = `true` | All scenarios behaved as expected, including the repaired draft. |
 
-**Language support.** The demo brief, most CLI messages and many text rules are in Chinese. For English briefs, use explicit limits such as `≤ 5 s` and review the extracted requirements yourself.
+**Try the same task in English and Chinese.** Run `python -B -X utf8 codex-flow/bilingual_demo.py`. Compass flags a change from “at most 5 seconds” to “at least 5 seconds” and accepts “≤ 5000 ms”. The demo also checks that a hold on hand repair leaves an independent clothing batch free to run.
+
+[Language settings](codex-flow/GUIDE-3C.2.md) affect prompts and feedback. Both rule sets check the original text. Keep quotations verbatim and independently review ambiguous terms, nested conditions and translations.
 
 ## Install
 
@@ -117,7 +119,7 @@ Hooks see only matching tool calls. Wrapper scripts can hide intent, and a filen
 
 - [English command guide](docs/usage.md) · [中文操作手册](codex-flow/README.md)
 - [Tests and five live-session comparisons](docs/testing.md) · [Report a reproducible issue](https://github.com/yukimiracle/codex-compass/issues) using a minimal example without private logs
-- [Version 3C.1.1](https://github.com/yukimiracle/codex-compass/tree/3C.1.1) · [Apache License 2.0](LICENSE) · [License included with installations](codex-flow/LICENSE)
+- [Version 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [License included with installations](codex-flow/LICENSE)
 
 When redistributing Compass, include the license, retain applicable notices and mark modified files as required by [Section 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution).
 

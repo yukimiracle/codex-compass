@@ -42,7 +42,7 @@ def _key(text):
     # Compare observations, ignoring superficial formatting. Assessing the truth
     # of a claim and the relevance of a decision still requires a reviewer.
     compact = "".join(unicodedata.normalize("NFKC", text).casefold().split())
-    return compact.replace("->", "→").rstrip(".。!")
+    return compact.replace("’", "'").replace("->", "→").rstrip(".。!")
 
 
 def _step(branch, action, deeper, evidence, result, cost):

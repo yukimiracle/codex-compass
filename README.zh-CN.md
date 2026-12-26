@@ -52,7 +52,9 @@ python -B -X utf8 codex-flow/demo.py
 | `cases.stale_audit.blocked` = `true` | 补齐要求后，旧的终审结果已失效。 |
 | `all_expected` = `true` | 所有场景均符合预期，包括修正后重新验收通过。 |
 
-**语言支持。** 演示原文、大部分命令提示和许多文本识别规则目前以中文为主。使用英文任务书时，建议用 `≤ 5 s` 等明确符号表达限制，并人工核对提取结果。
+**用中英文做同一项任务。** 运行 `python -B -X utf8 codex-flow/bilingual_demo.py`。将“至多 5 秒”改为“至少 5 秒”会触发复核，等价写法“≤ 5000 毫秒”可以通过。演示还会检查手部修复受限时，独立的服装批量任务能否继续。
+
+[语言设置](codex-flow/GUIDE-3C.2.md)控制提示和反馈。两套规则同时核对原文。摘录须逐字保留，歧义、嵌套条件和跨语言改写仍需独立复核。
 
 ## 安装
 
@@ -117,7 +119,7 @@ Hook 只能观察匹配的工具调用。复杂脚本可能隐藏实际行为，
 
 - [操作手册](codex-flow/README.md) · [原文核对](codex-flow/GUIDE-2.5.md) · [经验管理](codex-flow/GUIDE-3A.md) · [变更与复核](codex-flow/GUIDE-3B.md) · [自动监督](codex-flow/GUIDE-3C.md) · [风险隔离](codex-flow/GUIDE-3C.1.md)
 - [测试方法和五组真实会话对照](TESTING.md) · [反馈问题](https://github.com/yukimiracle/codex-compass/issues)，请提供去除私人信息的最小复现示例。
-- [版本 3C.1.1](https://github.com/yukimiracle/codex-compass/tree/3C.1.1) · [Apache License 2.0](LICENSE) · [随安装分发的许可证](codex-flow/LICENSE)
+- [版本 3C.2](https://github.com/yukimiracle/codex-compass/tree/3C.2) · [Apache License 2.0](LICENSE) · [随安装分发的许可证](codex-flow/LICENSE)
 
 重新分发本工具或修改版时，请随附许可证，保留适用声明，并在修改过的文件中显著注明修改事实。具体要求见[许可证第 4 条](https://www.apache.org/licenses/LICENSE-2.0#redistribution)。
 

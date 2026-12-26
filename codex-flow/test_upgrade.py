@@ -15,6 +15,7 @@ import install
 
 V3C_FILES = ("activity.py", "sentinel.py", "review_worker.py", "test_activity.py",
              "test_sentinel.py", "test_worker.py", "GUIDE-3C.md")
+I18N_FILES = ("i18n.py", "bilingual_demo.py", "test_i18n.py", "GUIDE-3C.2.md")
 NEW_FILES = ("scope.py", "test_scope.py", "test_isolation.py", "GUIDE-3C.1.md")
 
 
@@ -80,7 +81,8 @@ class Upgrade(unittest.TestCase):
             self.assertEqual(inner.read_bytes(), lf.replace(b"\n", b"\r\n"))
         self.assertFalse(profile.exists())
         self.assertEqual(set(install.V3C), set(install.V3B).union(V3C_FILES))
-        expected = {project / "codex-flow" / name for name in (*install.V3C, *NEW_FILES, "LICENSE")}
+        self.assertEqual(set(install.V3C11), set(install.V3C).union(NEW_FILES, ["LICENSE"]))
+        expected = {project / "codex-flow" / name for name in (*install.V3C, *NEW_FILES, "LICENSE", *I18N_FILES)}
         hooks = project / ".codex" / "hooks.json"
         self.assertEqual({p for p in project.rglob("*") if p.is_file()},
                          expected | {project / "AGENTS.md", hooks})
@@ -111,7 +113,7 @@ class Upgrade(unittest.TestCase):
             (self.target / name).write_bytes(data.replace(b"\n", b"\r\n"))
         with patch.dict(install.V3C1, {name: fingerprint(data) for name, data in previous.items()}):
             changes = install.install(self.root)
-        self.assertEqual(set(changes), {self.target / name for name in (*previous, "LICENSE")})
+        self.assertEqual(set(changes), {self.target / name for name in (*previous, "LICENSE", *I18N_FILES)})
         self.assertEqual(changes[0], self.target / "LICENSE")
         self.assertEqual(install.install(self.root), [])
         self.assertEqual((self.target / "LICENSE").read_bytes(), self.license)
@@ -286,7 +288,7 @@ class Upgrade(unittest.TestCase):
                               ("review_worker.py", b"existing user worker\n"),
                               ("GUIDE-3C.md", b"custom instructions\n"),
                               ("sentinel.py", b"custom 3C monitor\n"),
-                              *((name, b"existing user file\n") for name in NEW_FILES)):
+                              *((name, b"existing user file\n") for name in (*NEW_FILES, *I18N_FILES))):
             with self.subTest(name=name):
                 path = self.target / name
                 path.write_bytes(content)

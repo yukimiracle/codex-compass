@@ -13,6 +13,25 @@ PLAN = ("性能", "重复读取影响响应时间", "同一批请求对比开关
 
 
 class Exploration(unittest.TestCase):
+    def test_bilingual_learning_and_duplicate_evidence(self):
+        english = ("Performance", "Repeated reads increase latency.",
+                   "Compare identical requests with and without caching.", "Stop if latency is unchanged.")
+        for plan, learning, repeated in (
+                (PLAN, "缓存没有改善时延 → 检查网络", "缓存没有改善时延。"),
+                (english, "Caching didn't reduce latency -> Check the network.", "CACHING DIDN’T REDUCE LATENCY.")):
+            with self.subTest(module=plan[0]):
+                active = advance(start(*plan), plan[2], result="learning", evidence=learning, deeper=True)
+                self.assertEqual((active["status"], active["depth"], active["spent"]), ("active", 1, 1))
+                self.assertEqual(active["steps"][-1]["evidence"], learning)
+                warning = advance(active, plan[2], result="gain", evidence=repeated)
+                self.assertEqual((warning["status"], warning["stagnant"]), ("warning", 1))
+                self.assertTrue(warning["steps"][-1]["repeated"])
+                self.assertEqual(warning["steps"][-1]["evidence"], repeated)
+                paused = advance(warning, plan[2], result="none")
+                self.assertEqual((paused["status"], paused["spent"], paused["stagnant"]), ("paused", 3, 2))
+                with self.assertRaises(ValueError):
+                    advance(paused, plan[2])
+
     def test_fresh_branch_and_json_round_trip(self):
         initial = start(*PLAN)
         self.assertEqual((initial["budget"], initial["max_depth"], initial["patience"]), (5, 3, 2))

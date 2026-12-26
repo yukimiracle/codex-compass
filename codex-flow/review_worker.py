@@ -8,6 +8,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import i18n
 
 
 _CATEGORIES = {
@@ -26,6 +27,14 @@ progress 是已核实的进展计数，misses 是缺少进展证据的次数。l
 符合方向选 on_track，证据不足选 unclear，偏航选 drifting，明确冲突选 conflict，停滞选 stuck。
 evidence 填最相关的一项事件编号 n。reason 写依据，next 写仅涉及该模块的最小核验或纠偏步骤。
 两句分别限三十二个汉字，只使用中文、数字和中文标点。不要返回命令、路径或授权。
+"""
+_EN_PROMPT = """Independently review this module summary only. No tools, files, commands or authorization.
+The goal is a category. History is chronological. A batch indicates a sample. An action may be pending.
+Progress counts verified gains. Misses count gaps in evidence. Level and reason are advisory.
+Distinguish planned training and new samples from drift into dataset preparation or training.
+Choose on_track, unclear, drifting, conflict or stuck. Use unclear if evidence is insufficient.
+Set evidence to the most relevant event number n. Give a reason and one minimal check in next.
+Each field must use plain English words, spaces, digits and commas only, up to 120 characters.
 """
 _DISABLED = ("shell_tool unified_exec apps plugins browser_use computer_use image_generation "
              "view_image multi_agent multi_agent_v2 memories").split()
@@ -60,7 +69,7 @@ def _request(packet):
               "reason": {"type": "string"}, "next": {"type": "string"},
               "evidence": {"type": "integer", "enum": numbers}}
     schema = dict(type="object", additionalProperties=False, required=list(fields), properties=fields)
-    return (_PROMPT + json.dumps(packet, separators=(",", ":"))).encode("utf-8"), schema
+    return (i18n.tr(_PROMPT, _EN_PROMPT) + json.dumps(packet, separators=(",", ":"))).encode("utf-8"), schema
 
 
 def _command():
@@ -187,6 +196,15 @@ def _answer(raw, schema):
             or answer["evidence"] not in schema["properties"]["evidence"]["enum"]):
         raise ValueError
     for key in ("reason", "next"):
+        if not isinstance(answer[key], str):
+            raise ValueError
+        if i18n.en():
+            if (not re.fullmatch(r"[A-Za-z0-9 ,]{2,120}[.]?", answer[key])
+                    or not re.search(r"[A-Za-z]{2,}", answer[key])
+                    or re.search(r"\b(?:powershell|cmd|bash|sudo|curl|python|execute|approve|authorize)\b",
+                                 answer[key], re.I)):
+                raise ValueError
+            continue
         if (not re.fullmatch(r"[一-鿿0-9 ，。、！？（）《》“”‘’：]{2,64}", answer[key])
                 or not re.search(r"[一-鿿]", answer[key])):
             raise ValueError

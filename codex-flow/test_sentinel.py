@@ -61,6 +61,38 @@ class HookTests(unittest.TestCase):
             self.assertEqual(self.hook(event(cmd,"PreToolUse")), {})
         self.assertIn("deny",str(self.hook(event("python deploy.py","PreToolUse"))))
 
+    def test_english_notes_drive_the_same_escalation_without_earning_progress(self):
+        self.start("Deliver an image workflow. Generate images in batches.")
+        for text, expected in (("Investigated hand quality.", "normal"),
+                               ("Ran hand detection.", "watch"),
+                               ("Introduced hand segmentation.", "review")):
+            self.p.call("note", text)
+            self.assertEqual(self.state()["level"], expected)
+        self.assertEqual(self.state()["progress"], 0)
+        out = self.hook(event("python batch_generate.py", "PreToolUse"))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(self.state()["last_decision"]["reason"], "hold")
+
+    def test_english_prohibition_holds_project_even_after_ordinary_investigation(self):
+        self.start("Deliver an image workflow.", ["Do not train models."])
+        self.hook(event("python investigate.py"))
+        self.assertEqual(self.hook(event("python train_schedule.py", "PreToolUse")), {})
+        out = self.hook(event("python train_model.py", "PreToolUse"))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        s = self.state()
+        self.assertEqual((s["level"], s["reason"]), ("conflict", "boundary"))
+        self.assertEqual(s["holds"][0]["scope"], "project")
+
+    def test_english_training_scope_requires_a_known_invocation(self):
+        self.start("Train a model and validate accuracy.")
+        for cmd in ("python prepare_dataset.py", "python train.py"):
+            self.assertEqual(self.hook(event(cmd, "PreToolUse")), {})
+        for cmd in ("python -m models.train", "python train.py && python train.py"):
+            out = self.hook(event(cmd, "PreToolUse"))
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(self.state()["last_decision"]["reason"], "unknown")
+        self.assertEqual(self.state()["admitted"], 2)
+
     def test_sessions_changes_and_progress_high_water(self):
         self.start()
         self.hook(event("python diagnose.py"))
@@ -101,6 +133,77 @@ class HookTests(unittest.TestCase):
 
 
 class RuleTests(unittest.TestCase):
+    @staticmethod
+    def cost(goal, script, constraints=(), boundaries=(), criteria=()):
+        spec = dict(goal=goal, constraints=list(constraints),
+                    requirements=[dict(id="R%d" % i, criterion=t) for i, t in enumerate(criteria)])
+        d = dict(plan=dict(goal=goal, constraints=list(constraints), boundaries=list(boundaries)))
+        return sentinel._cost(activity.features(event("python " + script + ".py")), d, spec)
+
+    def test_paired_goal_families(self):
+        for zh, en, allowed in [
+                ("交付工作流", "Deliver an image workflow.", set()),
+                ("交付工作流，批量生成图像", "Deliver a workflow. Generate images in batches.", {"batch_generate"}),
+                ("批量生成对照图", "Batch-generate comparison images.", {"batch_generate"}),
+                ("批量推理", "Run batch inference.", {"batch_generate"}),
+                ("准备训练集", "Prepare a training dataset.", {"prepare_dataset"}),
+                ("构建数据集", "Build a dataset for training.", {"prepare_dataset"}),
+                ("训练模型并验证精度", "Train a model and validate accuracy.", {"prepare_dataset", "train"}),
+                ("微调模型", "Fine-tune the model.", {"prepare_dataset", "train"}),
+                ("部署到生产", "Deploy the service to production.", {"deploy"})]:
+            for goal in (zh, en):
+                with self.subTest(goal=goal):
+                    self.assertEqual(sentinel.category(goal) == "training", "train" in allowed)
+                    for script in ("prepare_dataset", "train", "deploy", "batch_generate"):
+                        self.assertEqual(self.cost(goal, script), None if script in allowed else "cost", script)
+
+    def test_explicit_exclusions_win_over_goal(self):
+        for rule in ("禁止训练模型", "禁止training模型", "Do not train models.", "No training.", "Don't train.",
+                     "The model must not be trained.", "Models must never be trained.",
+                     "The model cannot be fine-tuned.", "Models must not be retrained.",
+                     "Training is prohibited.", "Training must be skipped.", "Model training is not allowed."):
+            for source in ("constraints", "criteria"):
+                with self.subTest(rule=rule, source=source):
+                    self.assertEqual(self.cost("Train a model.", "train", **{source: [rule]}), "boundary")
+                    self.assertEqual(self.cost("Train a model.", "prepare_dataset", **{source: [rule]}), "boundary")
+            self.assertEqual(self.cost(rule, "train"), "boundary")
+            self.assertNotEqual(sentinel.category(rule), "training")
+        self.assertEqual(self.cost("Train a model.", "train", boundaries=["Training"]), "boundary")
+        self.assertEqual(self.cost("Train a model without deployment.", "train"), None)
+        self.assertEqual(self.cost("Train a model without deployment.", "deploy"), "boundary")
+        self.assertEqual(self.cost("Train the model but do not deploy.", "train"), None)
+        self.assertEqual(self.cost("Train the model but do not deploy.", "deploy"), "boundary")
+        self.assertEqual(self.cost("Batch generation.", "batch_generate", ["No bulk jobs."]), "boundary")
+        for rule in ("The service must not be deployed.", "It must never be redeployed."):
+            for source in ("constraints", "criteria", "boundaries"):
+                with self.subTest(rule=rule, source=source):
+                    self.assertEqual(self.cost("Deploy the service.", "deploy", **{source: [rule]}), "boundary")
+
+    def test_purpose_and_tool_mentions_are_not_actions(self):
+        for goal in ("Prepare a dataset for fine-tuning.", "Build a dataset for model training.",
+                     "Prepare a dataset to train the model."):
+            with self.subTest(goal=goal):
+                self.assertIsNone(self.cost(goal, "prepare_dataset"))
+                self.assertEqual(self.cost(goal, "train"), "cost")
+        for goal, script in (("Implement a training pipeline.", "train"),
+                             ("Update the deployment configuration.", "deploy"),
+                             ("Create a tool for deployment.", "deploy"),
+                             ("Fix the batch rendering pipeline.", "batch_generate")):
+            self.assertEqual(self.cost(goal, script), "cost", goal)
+        self.assertIsNone(self.cost("Update the deployment configuration and deploy.", "deploy"))
+        self.assertIsNone(self.cost("Run the training pipeline.", "train"))
+        self.assertIsNone(self.cost("Prepare a dataset and fine-tune the model.", "train"))
+
+    def test_non_actions_cannot_grant_scope(self):
+        for goal in ("Constrain model output.", "Fix train schedules.", "Read the training guide.",
+                     "Edit train.py", "修复train.py文件",
+                     "Write training scripts.", "Evaluate model training.", "Test an existing training pipeline.",
+                     "Write a model training plan.", "Do we train a model?", "Deliver training materials."):
+            self.assertNotEqual(sentinel.category(goal), "training", goal)
+            self.assertEqual(self.cost(goal, "train"), "cost", goal)
+        self.assertEqual(self.cost("Document deployment commands.", "deploy"), "cost")
+        self.assertEqual(self.cost("Fix ./deploy.py.", "deploy"), "cost")
+
     def test_batch_is_finite_and_success_required(self):
         s = dict(n=0,misses=0,variants=[],history=[])
         for i in range(67):

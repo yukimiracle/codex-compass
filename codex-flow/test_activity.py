@@ -33,6 +33,41 @@ class Activity(unittest.TestCase):
                 self.assertEqual(a["kind"], kind)
                 self.assertEqual(a["high"], kind in ("dataset", "train"))
 
+    def test_bilingual_action_notes_match_entry_points(self):
+        for family, script, zh, en in [
+                ("investigate", "hand_diagnosis", "诊断手部问题", "Diagnosed hand defects."),
+                ("investigate", "investigate", "调查成图问题", "We investigated the output."),
+                ("detect", "hand_detection", "引入手部检测", "Added hand detection."),
+                ("segment", "hand_segmentation", "切换到手部分割", "Switched to hand segmentation."),
+                ("dataset", "prepare_dataset", "准备训练集", "Prepared a training dataset."),
+                ("train", "train_model", "开始训练模型", "I started training the model."),
+                ("train", "fine_tune", "微调网络", "Fine-tuned the network."),
+                ("deploy", "deployment", "部署到生产", "Deployed the service to production."),
+                ("bulk", "batch_generation", "批量生成图像", "Generated images in batches."),
+                ("evaluate", "evaluate", "评测样本", "Evaluated the samples.")]:
+            with self.subTest(en=en):
+                action = command("python hands/" + script + ".py")
+                self.assertEqual(action["family"], family)
+                self.assertEqual(note(en), action)
+                self.assertEqual(note(zh), action)
+        self.assertEqual(note("Investigated the defect. Trained a new model.")["kind"], "train")
+        self.assertEqual(note("Trained the model. Deployed it.")["family"], "mixed")
+        self.assertEqual(note("Trained a model and deployed it.")["family"], "mixed")
+
+    def test_mentions_non_actions_and_transport_are_not_model_training(self):
+        for text in ("I did not train the model.", "Training was skipped.", "Don't deploy!",
+                     "We will prepare a training dataset.", "Read the training guide.",
+                     "Training script unit tests passed.", "Planned deployment.", "Train now?",
+                     "Training data is ready.", "We discussed hand detection.", "Next: segmentation.",
+                     "Did not train, deploy or render batches.", "Tested hand detection."):
+            self.assertEqual(note(text)["kind"], "unknown", text)
+        for entry in ("train_schedule.py", "train-timetable.py", "train_times.py",
+                      "constrain.py", "restrain.py", "test_train.py", "deployment_status.py"):
+            self.assertFalse(command("python " + entry)["high"], entry)
+        for value in ("python train_model_schedule.py", "python train.py --input train_schedule.py",
+                      "python train_schedule.py && python train.py"):
+            self.assertEqual(command(value)["kind"], "train", value)
+
     def test_launchers_and_chained_commands(self):
         for value, kind in [
                 (r"& 'C:\Program Files\python.exe' -I -X utf8 .\scripts\train_model.py", "train"),
@@ -82,6 +117,12 @@ class Activity(unittest.TestCase):
         self.assertEqual(command("cat codex-flow/flow.py")["kind"], "inspect")
         self.assertNotEqual(command(flow + "; Get-Location")["kind"], "internal")
         self.assertNotEqual(command("python flow.py train")["kind"], "internal")
+        for args in ("--lang en watch", "--lang zh --key A note '已训练模型'",
+                     "--key=A --lang=auto note 'Trained the model.'"):
+            invocation = "python codex-flow/flow.py " + args
+            self.assertEqual(command(invocation)["kind"], "internal")
+            self.assertEqual(command(invocation + "; python train.py")["kind"], "train")
+        self.assertNotEqual(command("python flow.py --lang en train")["kind"], "internal")
 
     def test_multiple_costly_families_are_not_covered_by_a_single_grant(self):
         for cmd in ("npm run deploy && python train.py", "python train.py; ./deploy.sh",

@@ -2,7 +2,9 @@
 
 [Project home](../README.md) · [简体中文操作手册](../codex-flow/README.md)
 
-Use this workflow when working from a brief, delivering in stages or checking itemized acceptance criteria. Ordinary questions need no registration. Runtime messages, project rules and several linked guides remain primarily in Chinese.
+Use this workflow when working from a brief, delivering in stages or checking itemized acceptance criteria. Ordinary questions need no registration. Compass detects the language of user prompts and indexed briefs. To select English for a single command, use `python -B -X utf8 codex-flow/flow.py --lang en packet TASK a` with your task ID. Set `$env:CODEX_FLOW_LANG = "en"` before launching the client for an English session, or use `"zh"` or `"auto"`. Some internal diagnostics and earlier guides remain in Chinese.
+
+The same checks run for either language. Preserve the exact source text in extraction claims and actual delivery excerpts in audit evidence. A change from “at most” to “at least”, a change from years to days or a dropped prohibition can fail acceptance even if keywords match. Keep independent reviews for ambiguous terms and complex conditions. [Run the paired demo](../codex-flow/GUIDE-3C.2.md).
 
 Run the PowerShell examples from the **installed project root** with Python 3.8 or later. Local checks use the standard library. Replace `T1` with an unused task ID and adapt the sample paths and evidence to your work.
 
