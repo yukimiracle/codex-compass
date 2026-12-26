@@ -31,8 +31,9 @@ class Upgrade(unittest.TestCase):
         self.target.mkdir(parents=True)
         self.package = self.root.parent / "release"
         self.package.mkdir()
+        self.license = (install.SOURCE / "LICENSE").read_bytes()
         for name in install.FILES:
-            (self.package / name).write_bytes(b"new text\n")
+            (self.package / name).write_bytes(self.license if name == "LICENSE" else b"new text\n")
         self.guide = self.root / "AGENTS.md"
         self.prefix = b"\xef\xbb\xbfkeep me\n"
         self.suffix = b"\r\ncustom\n"
@@ -66,12 +67,20 @@ class Upgrade(unittest.TestCase):
         project = self.root.parent / "new"
         project.mkdir()
         profile = self.root.parent / "profile"
+        source = self.package / "LICENSE"
+        lf = self.license.replace(b"\r\n", b"\n")
+        source.write_bytes(lf.replace(b"\n", b"\r\n"))
         with patch.dict(os.environ, CODEX_FLOW_HOME=str(profile), CODEX_HOME=str(profile)):
             install.install(project)
+            inner = project / "codex-flow" / "LICENSE"
+            self.assertEqual(inner.read_bytes(), source.read_bytes())
             self.assertEqual(install.install(project), [])
+            source.write_bytes(lf)
+            self.assertEqual(install.install(project), [])
+            self.assertEqual(inner.read_bytes(), lf.replace(b"\n", b"\r\n"))
         self.assertFalse(profile.exists())
         self.assertEqual(set(install.V3C), set(install.V3B).union(V3C_FILES))
-        expected = {project / "codex-flow" / name for name in (*install.V3C, *NEW_FILES)}
+        expected = {project / "codex-flow" / name for name in (*install.V3C, *NEW_FILES, "LICENSE")}
         hooks = project / ".codex" / "hooks.json"
         self.assertEqual({p for p in project.rglob("*") if p.is_file()},
                          expected | {project / "AGENTS.md", hooks})
@@ -85,6 +94,49 @@ class Upgrade(unittest.TestCase):
             if event in ("PostToolUse", "PreToolUse"):
                 group["matcher"] = "^(Bash|Write|Edit|apply_patch)$"
             self.assertEqual(groups, [group])
+
+    def test_3c1_upgrade_adds_inner_license_and_preserves_project_license(self):
+        # Check the released fingerprints before substituting small CRLF fixtures.
+        self.assertEqual(install.V3C1, {
+            "install.py": "8e8a3671cda0fe0078c6f3aa930a512fe07906b375082f181aca643c81f2fb4d",
+            "README.md": "3bbe0e76b979ca2a19780551da51c21cb0508086b526ad25b1f44170c5de4f1f",
+            "test_upgrade.py": "6854b4fe74ba95fcc1589b8c6041920cc6b1c6d1163129ca9eafa31fbe5e65a1",
+        })
+        root_license = self.root / "LICENSE"
+        root_license.write_bytes(b"Project terms\r\n")
+        self.guide.write_bytes(self.block(b"new text"))
+        previous = {name: ("3C.1 " + name + "\n").encode() for name in install.V3C1}
+        for name in (*install.V3C, *NEW_FILES):
+            data = previous.get(name, (self.package / name).read_bytes())
+            (self.target / name).write_bytes(data.replace(b"\n", b"\r\n"))
+        with patch.dict(install.V3C1, {name: fingerprint(data) for name, data in previous.items()}):
+            changes = install.install(self.root)
+        self.assertEqual(set(changes), {self.target / name for name in (*previous, "LICENSE")})
+        self.assertEqual(changes[0], self.target / "LICENSE")
+        self.assertEqual(install.install(self.root), [])
+        self.assertEqual((self.target / "LICENSE").read_bytes(), self.license)
+        self.assertEqual(root_license.read_bytes(), b"Project terms\r\n")
+
+    def assert_license_conflict_is_read_only(self):
+        def snapshot():
+            return {p: p.read_bytes() if p.is_file() else None for p in self.root.rglob("*")}
+
+        before = snapshot()
+        with self.assertRaisesRegex(ValueError, "LICENSE"):
+            install.install(self.root)
+        self.assertEqual(snapshot(), before)
+
+    def test_preflight_preserves_different_inner_license(self):
+        (self.target / "LICENSE").write_bytes(b"Local license\n")
+        self.assert_license_conflict_is_read_only()
+
+    def test_preflight_rejects_missing_or_modified_package_license(self):
+        (self.root / "LICENSE").write_bytes(self.license)
+        source = self.package / "LICENSE"
+        source.unlink()
+        self.assert_license_conflict_is_read_only()
+        source.write_bytes(self.license + b"Additional terms\n")
+        self.assert_license_conflict_is_read_only()
 
     def test_upgrade_preserves_tasks_trust_definition_and_custom_rules(self):
         (self.target / ".gitignore").write_bytes(b".local/\r\n__pycache__/\r\n*.pyc\r\n")

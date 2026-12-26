@@ -2,9 +2,9 @@
 
 **让 Codex 在长任务里记住原始要求，发现偏航，并在交付前逐项复核。**
 
-Codex Compass 是面向 Codex 项目的第三方工具，使用 Python、项目指令和五项 Hooks。当前版本 **3C.1**，适合在有明确交付结果、需要多次迭代的项目中试用。
+Codex Compass 是面向 Codex 项目的第三方工具，使用 Python、项目指令和五项 Hooks。当前版本 **3C.1.1**，适合在有明确交付结果、需要多次迭代的项目中试用。
 
-[下载 3C.1](https://github.com/yukimiracle/codex-compass/archive/refs/tags/3C.1.zip) · [安装与命令](codex-flow/README.md) · [风险隔离](codex-flow/GUIDE-3C.1.md) · [测试与限制](TESTING.md)
+[下载 3C.1.1](https://github.com/yukimiracle/codex-compass/archive/refs/tags/3C.1.1.zip) · [Apache 2.0](LICENSE) · [安装与命令](codex-flow/README.md) · [风险隔离](codex-flow/GUIDE-3C.1.md) · [测试与限制](TESTING.md)
 
 ## 为什么做这个工具
 
@@ -50,6 +50,12 @@ python -B -X utf8 codex-flow/demo.py
 - 分支指一条技术路线，与 Git 分支无关。已有项目继续使用 `codex-flow/` 目录。区分同模块的多条路线时，按[配置示例](codex-flow/GUIDE-3C.1.md)设置 `routes` 和依赖关系。
 - 项目级规则依赖已登记的任务和当前会话关联。Hooks 无法保证每次都完整理解任务，复杂包装命令和脚本内部行为也可能漏检。昂贵操作仍应有独立的权限和预算控制。
 - 在目标项目中单独检查版本控制规则。`work-items/` 可能含需求原文、验收证据和审查记录，`.codex/hooks.json` 可能含本机路径。公开前请核对待提交内容。本仓库根目录的忽略规则不会自动复制到目标项目。
+
+## 许可证
+
+Codex Compass 的代码、模板和随附文档采用 [Apache License 2.0](LICENSE)（`Apache-2.0`）。安装器把同一份许可证放在目标项目的 [codex-flow/LICENSE](codex-flow/LICENSE) 中，保留项目根目录原有的许可证。安装这套工具不会替你的业务代码选择许可证。
+
+从 3C.1 升级时，请在新版解压目录运行安装器。重新分发本工具或修改版时，请随附许可证，保留适用的声明，并在修改过的文件中显著注明修改事实。具体要求见[许可证第 4 条](https://www.apache.org/licenses/LICENSE-2.0#redistribution)。
 
 ## 深入使用
 

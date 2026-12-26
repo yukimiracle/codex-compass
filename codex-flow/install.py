@@ -11,7 +11,9 @@ import sys
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("install.py", "flow.py", "verify.py", "AGENTS.fragment.md",
+# Install the license before any new code. The host project's LICENSE is out of scope.
+LICENSE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+FILES = ("LICENSE", "install.py", "flow.py", "verify.py", "AGENTS.fragment.md",
          "README.md", "example.json", "test_flow.py", ".gitignore",
          "source_parser.py", "constraint_check.py", "traceability.py",
          "test_sources.py", "test_constraints.py", "test_trace.py",
@@ -125,9 +127,17 @@ V3C = {
 }
 
 
+# Only these payload files changed since the original 3C.1 release.
+V3C1 = {
+    "install.py": "8e8a3671cda0fe0078c6f3aa930a512fe07906b375082f181aca643c81f2fb4d",
+    "README.md": "3bbe0e76b979ca2a19780551da51c21cb0508086b526ad25b1f44170c5de4f1f",
+    "test_upgrade.py": "6854b4fe74ba95fcc1589b8c6041920cc6b1c6d1163129ca9eafa31fbe5e65a1",
+}
+
+
 def _is_release_file(name, data):
     checksum = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C))
+    return any(checksum == release.get(name) for release in (V20, V25, V3A, V3B, V3C, V3C1))
 
 
 def hook_command(root):
@@ -268,6 +278,8 @@ def install(root):
         content = _read(source)
         if content is None:
             raise ValueError(f"模板文件缺失 {source}")
+        if name == "LICENSE" and hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest() != LICENSE_SHA256:
+            raise ValueError(f"模板 LICENSE 与 Apache License 2.0 原文不符，请重新获取完整模板 {source}")
         template[name] = content
         if SOURCE != target:
             existing = _read(dest)

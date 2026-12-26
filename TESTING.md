@@ -1,4 +1,4 @@
-# 如何验证 3C.1
+# 如何验证 3C.1.1
 
 可分三步检查。离线测试验证代码行为，安装自检验证项目配置，最后在新会话里确认客户端确实调用了 Hook。
 
@@ -11,7 +11,7 @@ python -B -X utf8 codex-flow/demo.py
 python -B -X utf8 -m unittest discover -s codex-flow -p "test_*.py" -v
 ```
 
-演示会故意漏掉要求、修改数值约束、改变交付物，再检查修正后的结果。个别用例的 `blocked` 为真是预期行为。最后应看到 `"all_expected": true`。完整套件运行需要几分钟，3C.1 的基准为 135 项测试。
+演示会故意漏掉要求、修改数值约束、改变交付物，再检查修正后的结果。个别用例的 `blocked` 为真是预期行为。最后应看到 `"all_expected": true`。完整套件运行需要几分钟。3C.1.1 在 3C.1 的 135 项测试基础上新增 3 项许可证测试。
 
 如果只想核对风险隔离，可单独运行以下两组。
 
@@ -33,6 +33,18 @@ python -B -X utf8 "$project/codex-flow/flow.py" doctor
 ```
 
 第二次安装应写入 0 个文件。自检应显示 `AGENTS.md` 和五项 Hook 均为 `OK`。此时还没有真实会话，事件时间可以为空。临时项目保留在 `$project`，可继续检查安装内容。
+
+### 验证许可证
+
+在同一 PowerShell 窗口运行以下命令。仓库根目录、模板和安装副本的许可证摘要应相同。安装器只向目标的 `codex-flow/` 复制许可，不会创建或改写目标根目录的 `LICENSE`。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath "LICENSE", "codex-flow/LICENSE", "$project/codex-flow/LICENSE"
+Test-Path -LiteralPath "$project/LICENSE"
+python -B -X utf8 -m unittest discover -s codex-flow -p "test_upgrade.py" -v
+```
+
+对上一步创建的空白项目，`Test-Path` 应返回 `False`。[安装与升级测试](codex-flow/test_upgrade.py)还覆盖已有根许可证、旧版升级、换行符差异和许可冲突。安装包缺少或篡改了许可证、目标子目录已有其他许可时，程序应在写入前停止。
 
 ## 3. 在 Codex 中验证实际触发
 
